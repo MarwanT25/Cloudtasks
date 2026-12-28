@@ -1,72 +1,63 @@
 package com.example.petservicetemp
 
-import android.app.Activity
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import com.google.firebase.firestore.FirebaseFirestore
+import coil.compose.rememberAsyncImagePainter
 import java.util.*
+import kotlin.math.roundToInt
 
-class BookingScreen : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        val clinicName = intent.getStringExtra("clinicName") ?: "Clinic Name"
-        setContent {
-            BookingScreenStyled(clinicName = clinicName)
-        }
-    }
-}
-
-@Preview
 @Composable
 fun BookingScreenStyled(
-    clinicName: String = "Clinic Name",
-    rating: Double = 4.5,
-    isOpen: Boolean = true,
-    location: String = "Cairo, Egypt",
-    reviews: Int = 0,
-    phoneNumber: String = "",
-    navController: NavHostController? = null
+    clinicId: String,
+    clinicsViewModel: ClinicsViewModel,
+    userViewModel: UserViewModel,
+    navController: NavHostController?
 ) {
-    val primary = Color(0xFF819067)
-    val primaryDark = Color(0xFF404C35)
-    val backgroundLight = Color(0xFFF8F8F8)
-    val db = FirebaseFirestore.getInstance()
+    val primary = AppTheme.Primary
+    val primaryDark = AppTheme.PrimaryDark
+    val backgroundLight = AppTheme.BackgroundLight
+
+    val clinics by clinicsViewModel.clinics.collectAsState()
+    val clinic = remember(clinics, clinicId) { clinics.firstOrNull { it.id == clinicId } }
 
     var selectedService by remember { mutableStateOf("") }
     var selectedDate by remember { mutableStateOf("") }
     var selectedTime by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var isSubmitting by remember { mutableStateOf(false) }
 
     val context = LocalContext.current
 
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(clinicName, textAlign = TextAlign.Center) },
+                title = { Text(clinic?.name ?: "Book Appointment", textAlign = TextAlign.Center) },
                 backgroundColor = primary,
                 contentColor = Color.White,
                 navigationIcon = {
@@ -77,15 +68,33 @@ fun BookingScreenStyled(
             )
         },
         content = { innerPadding ->
+            if (clinic == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Clinic not found.", color = Color.Gray)
+                }
+                return@Scaffold
+            }
+
+            val services = remember(clinic.services) {
+                if (clinic.services.isNotEmpty()) clinic.services else listOf("Grooming", "Checkup", "Vaccine")
+            }
+            val filledStars = clinic.rating.roundToInt().coerceIn(0, 5)
+
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(backgroundLight)
                     .padding(innerPadding)
-                    .padding(8.dp),
+                    .verticalScroll(rememberScrollState())
+                    .padding(12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                // Clinic Card Header
+                // Clinic Header Card
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
@@ -100,34 +109,49 @@ fun BookingScreenStyled(
                         Box(
                             modifier = Modifier
                                 .size(50.dp)
-                                .clip(RoundedCornerShape(50.dp))
+                                .clip(RoundedCornerShape(25.dp))
                                 .background(primaryDark),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("LOGO", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                            NetworkImage(
+                                url = clinic.logoUrl,
+                                contentDescription = clinic.name,
+                                modifier = Modifier.fillMaxSize()
+                            ) {
+                                Text(
+                                    clinic.name.take(2).uppercase().ifBlank { "CL" },
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold,
+                                    fontSize = 12.sp
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.width(12.dp))
 
                         Column(modifier = Modifier.weight(1f)) {
-                            Text(clinicName, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(clinic.name, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                repeat(5) {
+                                for (star in 1..5) {
                                     Icon(
-                                        Icons.Default.Star,
+                                        imageVector = if (star <= filledStars) Icons.Default.Star else Icons.Outlined.StarBorder,
                                         contentDescription = null,
                                         tint = Color(0xFFFFC107),
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(4.dp))
-                                Text("$rating", fontSize = 12.sp)
-                                if (reviews > 0) {
+                                Text("${clinic.rating}", fontSize = 12.sp)
+                                if (clinic.reviews > 0) {
                                     Spacer(modifier = Modifier.width(4.dp))
-                                    Text("($reviews reviews)", fontSize = 12.sp, color = Color.Gray)
+                                    Text("(${clinic.reviews} reviews)", fontSize = 12.sp, color = Color.Gray)
                                 }
                             }
-                            Text("📍 $location    ${if (isOpen) "🟢 Open" else "🔴 Closed"}", fontSize = 12.sp, color = Color.Gray)
+                            Text(
+                                "${clinic.location}  •  ${if (clinic.isOpen) "Open" else "Closed"}",
+                                fontSize = 12.sp,
+                                color = Color.Gray
+                            )
                         }
                     }
                 }
@@ -138,19 +162,23 @@ fun BookingScreenStyled(
                     shape = RoundedCornerShape(12.dp),
                     elevation = 6.dp
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("🛎Select Service:", fontWeight = FontWeight.Bold)
-                        val services = listOf("Grooming", "Checkup", "Vaccine")
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text("Select Service:", fontWeight = FontWeight.Bold)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(services.size) { index ->
-                                val service = services[index]
+                            items(services) { service ->
                                 Button(
                                     onClick = { selectedService = service },
                                     colors = ButtonDefaults.buttonColors(
                                         backgroundColor = if (selectedService == service) primary else Color.LightGray
                                     )
                                 ) {
-                                    Text(service, color = Color.White)
+                                    Text(
+                                        service,
+                                        color = if (selectedService == service) Color.White else Color.Black
+                                    )
                                 }
                             }
                         }
@@ -163,34 +191,38 @@ fun BookingScreenStyled(
                     shape = RoundedCornerShape(12.dp),
                     elevation = 6.dp
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text("Select Date:", fontWeight = FontWeight.Bold)
 
                         OutlinedButton(
                             onClick = {
                                 val calendar = Calendar.getInstance()
-                                val year = calendar.get(Calendar.YEAR)
-                                val month = calendar.get(Calendar.MONTH)
-                                val day = calendar.get(Calendar.DAY_OF_MONTH)
-
                                 val datePickerDialog = DatePickerDialog(
                                     context,
-                                    DatePickerDialog.OnDateSetListener { _, selectedYear, selectedMonth, selectedDayOfMonth ->
-                                        selectedDate = "$selectedDayOfMonth/${selectedMonth + 1}/$selectedYear"
+                                    { _, selectedYear, selectedMonth, selectedDayOfMonth ->
+                                        selectedDate = String.format(
+                                            Locale.US,
+                                            "%02d/%02d/%04d",
+                                            selectedDayOfMonth,
+                                            selectedMonth + 1,
+                                            selectedYear
+                                        )
                                     },
-                                    year,
-                                    month,
-                                    day
+                                    calendar.get(Calendar.YEAR),
+                                    calendar.get(Calendar.MONTH),
+                                    calendar.get(Calendar.DAY_OF_MONTH)
                                 )
+                                datePickerDialog.datePicker.minDate = System.currentTimeMillis() - 1000
                                 datePickerDialog.show()
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp),
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                backgroundColor = Color.LightGray
-                            )
+                            colors = ButtonDefaults.outlinedButtonColors(backgroundColor = Color.LightGray)
                         ) {
                             Text(
                                 if (selectedDate.isEmpty()) "Select Date" else selectedDate,
@@ -206,43 +238,30 @@ fun BookingScreenStyled(
                     shape = RoundedCornerShape(12.dp),
                     elevation = 6.dp
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
                         Text("Select Time:", fontWeight = FontWeight.Bold)
 
                         OutlinedButton(
                             onClick = {
                                 val calendar = Calendar.getInstance()
-                                try {
-                                    val act = context as Activity
-                                    TimePickerDialog(
-                                        act,
-                                        { _, hourOfDay, minute ->
-                                            selectedTime = String.format("%02d:%02d", hourOfDay, minute)
-                                        },
-                                        calendar.get(Calendar.HOUR_OF_DAY),
-                                        calendar.get(Calendar.MINUTE),
-                                        true
-                                    ).show()
-                                } catch (e: Exception) {
-                                    // Fallback to context if Activity cast fails
-                                    TimePickerDialog(
-                                        context,
-                                        { _, hourOfDay, minute ->
-                                            selectedTime = String.format("%02d:%02d", hourOfDay, minute)
-                                        },
-                                        calendar.get(Calendar.HOUR_OF_DAY),
-                                        calendar.get(Calendar.MINUTE),
-                                        true
-                                    ).show()
-                                }
+                                TimePickerDialog(
+                                    context,
+                                    { _, hourOfDay, minute ->
+                                        selectedTime = String.format(Locale.US, "%02d:%02d", hourOfDay, minute)
+                                    },
+                                    calendar.get(Calendar.HOUR_OF_DAY),
+                                    calendar.get(Calendar.MINUTE),
+                                    true
+                                ).show()
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(50.dp),
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                backgroundColor = Color.LightGray
-                            )
+                            colors = ButtonDefaults.outlinedButtonColors(backgroundColor = Color.LightGray)
                         ) {
                             Text(
                                 if (selectedTime.isEmpty()) "Select Time" else selectedTime,
@@ -252,7 +271,6 @@ fun BookingScreenStyled(
                     }
                 }
 
-                // Notes Section
                 OutlinedTextField(
                     value = notes,
                     onValueChange = { notes = it },
@@ -266,34 +284,58 @@ fun BookingScreenStyled(
                     shape = RoundedCornerShape(12.dp),
                     elevation = 6.dp
                 ) {
-                    Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
                         Text("Service: $selectedService")
                         Text("Date: $selectedDate — $selectedTime")
                         Text("Price: 250 EGP")
                         Spacer(modifier = Modifier.height(8.dp))
                         Button(
                             onClick = {
-                                if (selectedService.isNotEmpty() && selectedDate.isNotEmpty() && selectedTime.isNotEmpty()) {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "Booking is confirmed successfully",
-                                        android.widget.Toast.LENGTH_LONG
-                                    ).show()
-                                    navController?.popBackStack()
-                                } else {
-                                    android.widget.Toast.makeText(
-                                        context,
-                                        "Please select service, date, and time",
-                                        android.widget.Toast.LENGTH_SHORT
-                                    ).show()
+                                isSubmitting = true
+                                userViewModel.createBooking(
+                                    clinic = clinic,
+                                    service = selectedService,
+                                    date = selectedDate,
+                                    time = selectedTime,
+                                    notes = notes
+                                ) { success, error ->
+                                    isSubmitting = false
+                                    if (success) {
+                                        Toast.makeText(
+                                            context,
+                                            "Booking confirmed!",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                        navController?.popBackStack()
+                                    } else {
+                                        Toast.makeText(
+                                            context,
+                                            error ?: "Failed to save booking",
+                                            Toast.LENGTH_LONG
+                                        ).show()
+                                    }
                                 }
                             },
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(8.dp),
                             colors = ButtonDefaults.buttonColors(backgroundColor = primary),
-                            enabled = selectedService.isNotEmpty() && selectedDate.isNotEmpty() && selectedTime.isNotEmpty()
+                            enabled = !isSubmitting &&
+                                selectedService.isNotEmpty() &&
+                                selectedDate.isNotEmpty() &&
+                                selectedTime.isNotEmpty()
                         ) {
-                            Text("CONFIRM BOOKING", color = Color.White)
+                            if (isSubmitting) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    modifier = Modifier.size(20.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text("CONFIRM BOOKING", color = Color.White)
+                            }
                         }
                     }
                 }

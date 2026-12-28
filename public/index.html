@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CoCo — Uploaded File Links</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="page">
+    <header class="header">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">CoCo</div>
+        <div>
+          <h1>Uploaded File Links</h1>
+          <p class="subtitle">Live view of Firebase Realtime Database node <code>/links</code></p>
+        </div>
+      </div>
+
+      <div class="header-actions">
+        <div id="connection-status" class="status-pill status-connecting" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="connection-text">Connecting...</span>
+        </div>
+
+        <button id="auth-toggle-btn" type="button" class="btn-auth">Sign In</button>
+        <div id="auth-user-pill" class="auth-user-pill" hidden>
+          <span id="auth-user-email"></span>
+          <button id="auth-signout-btn" type="button" class="btn-auth-link">Sign Out</button>
+        </div>
+      </div>
+    </header>
+
+    <section id="auth-panel" class="auth-panel" hidden>
+      <form id="auth-form" class="auth-form">
+        <div class="auth-form-copy">
+          <strong>Sign in with a CoCo Firebase account</strong>
+          <span>Needed only if your Realtime Database rules require authentication to read or delete <code>/links</code>.</span>
+        </div>
+        <div class="auth-fields">
+          <input id="auth-email" type="email" placeholder="Email" autocomplete="email" required />
+          <input id="auth-password" type="password" placeholder="Password" autocomplete="current-password" required />
+          <button id="auth-submit-btn" type="submit" class="btn-primary">Sign In</button>
+          <button id="auth-cancel-btn" type="button" class="btn-secondary">Cancel</button>
+        </div>
+      </form>
+      <p id="auth-error" class="auth-error" role="alert" hidden></p>
+    </section>
+
+    <main class="card">
+      <div class="toolbar">
+        <div class="meta-group">
+          <span class="count-badge" id="links-count">0 links</span>
+          <span class="project-tag" id="project-tag">Project: cocoproject-58e99</span>
+        </div>
+
+        <label class="search-wrap" for="search-input">
+          <span class="sr-only">Filter links</span>
+          <input
+            id="search-input"
+            type="search"
+            placeholder="Filter by filename, URL, or ID..."
+            autocomplete="off"
+          />
+        </label>
+      </div>
+
+      <div id="error-banner" class="error-banner" role="alert" hidden></div>
+
+      <div id="loading-state" class="state-box">
+        <div class="spinner" aria-hidden="true"></div>
+        <p>Loading links from Firebase Realtime Database...</p>
+      </div>
+
+      <div id="empty-state" class="state-box" hidden>
+        <p class="empty-title">No download links found</p>
+        <p class="empty-desc">
+          Upload a file from the CoCo Android app to store its download URL under the
+          <code>links</code> node — it will appear here automatically.
+        </p>
+      </div>
+
+      <div id="no-match-state" class="state-box" hidden>
+        <p class="empty-title">No matching links</p>
+        <p class="empty-desc">Try a different search filter.</p>
+      </div>
+
+      <div id="table-container" class="table-wrap" hidden>
+        <table id="links-table">
+          <thead>
+            <tr>
+              <th scope="col" class="col-index">#</th>
+              <th scope="col" class="col-file">File / Record</th>
+              <th scope="col" class="col-link">Download Link</th>
+              <th scope="col" class="col-action">Action</th>
+            </tr>
+          </thead>
+          <tbody id="links-tbody"></tbody>
+        </table>
+      </div>
+    </main>
+
+    <footer class="footer">
+      <span>Firebase Hosting &amp; Realtime Database</span>
+      <span aria-hidden="true">·</span>
+      <span id="db-url-label">cocoproject-58e99-default-rtdb.europe-west1.firebasedatabase.app</span>
+    </footer>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

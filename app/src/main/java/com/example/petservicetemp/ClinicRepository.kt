@@ -1,154 +1,176 @@
 package com.example.petservicetemp
 
-import android.app.DownloadManager
-import android.net.Uri
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.Query
-import com.google.firebase.storage.FirebaseStorage
+import android.util.Log
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.database.DataSnapshot
+import com.google.firebase.database.DatabaseError
+import com.google.firebase.database.ValueEventListener
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
-import java.util.UUID
 
 class ClinicRepository {
 
-    private val db = FirebaseFirestore.getInstance()
-    private val storage = FirebaseStorage.getInstance()
-    private val clinicsCollection = db.collection("clinics")
+    private val auth = FirebaseAuth.getInstance()
+    private val db = FirebaseConfig.getDatabase()
+    private val clinicsRef = db.getReference("clinics")
+    private val reviewsRef = db.getReference("reviews")
 
-    // 1. Upload Image Function (رجعناها علشان الـ ViewModel)
-    fun uploadImage(imageUri: Uri, onSuccess: (String) -> Unit, onFailure: (Exception) -> Unit) {
-        println("📤 بدء رفع الصورة للـ Storage...")
-        val filename = UUID.randomUUID().toString()
-        val ref = storage.reference.child("clinic_images/$filename")
+    fun signUpClinic(
+        email: String,
+        password: String,
+        clinic: Clinic,
+        onComplete: (Boolean, Clinic?, String?) -> Unit
+    ) {
+        auth.createUserWithEmailAndPassword(email.trim(), password)
+            .addOnSuccessListener { result ->
+                val uid = result.user?.uid
+                if (uid == null) {
+                    onComplete(false, null, "Failed to create authentication account")
+                    return@addOnSuccessListener
+                }
+                val clinicWithId = clinic.copy(id = uid, email = email.trim())
+                clinicsRef.child(uid).setValue(clinicWithId)
+                    .addOnSuccessListener {
+                        onComplete(true, clinicWithId, null)
+                    }
+                    .addOnFailureListener { e ->
+                        Log.e(TAG, "Failed to save clinic profile", e)
+                        result.user?.delete()
+                        onComplete(false, null, e.message ?: "Failed to save clinic")
+                    }
+            }
+            .addOnFailureListener { e ->
+                Log.e(TAG, "Clinic sign-up failed", e)
+                onComplete(false, null, e.message ?: "Sign-up failed")
+            }
+    }
 
-        ref.putFile(imageUri)
-            .addOnSuccessListener {
-                println("✅ الصورة اتحملت للـ Storage")
-                ref.downloadUrl.addOnSuccessListener { uri ->
-                    println("🔗 جاري جلب الـ URL: ${uri.toString().take(50)}...")
-                    onSuccess(uri.toString())
+    fun loginClinic(
+        email: String,
+        password: String,
+        onResult: (Boolean, Clinic?, String?) -> Unit
+    ) {
+        auth.signInWithEmailAndPassword(email.trim(), password)
+            .addOnSuccessListener { result ->
+                val uid = result.user?.uid
+                if (uid == null) {
+                    onResult(false, null, "Authentication failed")
+                    return@addOnSuccessListener
+                }
+                getClinicById(uid) { clinic ->
+                    if (clinic != null) {
+                        onResult(true, clinic, null)
+                    } else {
+                        auth.signOut()
+                        onResult(false, null, "No clinic account found for this email")
+                    }
                 }
             }
             .addOnFailureListener { e ->
-                println("❌ فشل رفع الصورة: ${e.message}")
-                onFailure(e)
+                Log.e(TAG, "Clinic login failed", e)
+                onResult(false, null, e.message ?: "Invalid email or password")
             }
     }
 
-    // 2. Add Clinic Function (بتشتغل مع الـ Base64 والـ URL)
-    fun addClinic(clinic: Clinic, onComplete: (Boolean) -> Unit) {
-        println("🚀 بدء حفظ العيادة في Firestore...")
-        println("📝 البيانات المرسلة:")
-        println("   - الاسم: ${clinic.name}")
-        println("   - الإيميل: ${clinic.email}")
-        println("   - التليفون: ${clinic.phoneNumber}")
-        println("   - العنوان: ${clinic.location}")
-        println("   - ساعات العمل: ${clinic.workingHours}")
-        println("   - عدد الخدمات: ${clinic.services.size}")
-        println("   - الباسورد: ${if (clinic.password.isNotEmpty()) "***" else "فارغ"}")
-        println("   - حجم اللوجو: ${clinic.logoBase64.length} حرف")
-        println("   - حجم الترخيص: ${clinic.licenseBase64.length} حرف")
-
-        clinicsCollection.add(clinic)
-            .addOnSuccessListener { documentReference ->
-                println("✅ تم حفظ العيادة بنجاح! الرقم: ${documentReference.id}")
-                onComplete(true)
+    fun getClinicById(clinicId: String, onResult: (Clinic?) -> Unit) {
+        clinicsRef.child(clinicId).get()
+            .addOnSuccessListener { snapshot ->
+                val clinic = snapshot.getValue(Clinic::class.java)
+                onResult(clinic?.copy(id = snapshot.key ?: clinicId))
             }
             .addOnFailureListener { e ->
-                println("❌ فشل حفظ العيادة: ${e.message}")
-                e.printStackTrace()
-                onComplete(false)
+                Log.e(TAG, "Failed to fetch clinic $clinicId", e)
+                onResult(null)
             }
     }
 
-    // 3. دالة جديدة واضحة علشان الـ Base64
-    fun addClinicWithBase64(
-        clinicName: String,
-        email: String,
-        phone: String,
-        address: String,
-        city: String,
-        workingHours: String,
-        services: List<String>,
-        logoBase64: String,
-        licenseBase64: String,
-        password: String,
-        onComplete: (Boolean) -> Unit
-    ) {
-        println("🎯 بدء عملية إضافة العيادة بالـ Base64...")
-        println("📊 بيانات الإدخال:")
-        println("   - الاسم: $clinicName")
-        println("   - الإيميل: $email")
-        println("   - التليفون: $phone")
-        println("   - العنوان: $address, $city")
-        println("   - ساعات العمل: $workingHours")
-        println("   - الخدمات: $services")
-        println("   - حجم اللوجو: ${logoBase64.length} حرف")
-        println("   - حجم الترخيص: ${licenseBase64.length} حرف")
-        println("   - الباسورد: ${if (password.isNotEmpty()) "***" else "فارغ"}")
-
-        if (logoBase64.isEmpty() || licenseBase64.isEmpty()) {
-            println("❌ خطأ: الـ Base64 فاضي!")
-            onComplete(false)
+    fun updateClinic(clinic: Clinic, onComplete: (Boolean, String?) -> Unit) {
+        if (clinic.id.isBlank()) {
+            onComplete(false, "Missing clinic ID")
             return
         }
-
-        val clinic = Clinic(
-            name = clinicName,
-            email = email,
-            phoneNumber = phone,
-            location = "$address, $city",
-            workingHours = workingHours,
-            services = services,
-            logoBase64 = logoBase64,
-            licenseBase64 = licenseBase64,
-            password = password
-        )
-
-        addClinic(clinic, onComplete)
-    }
-
-    // 4. Listen for Data (For the List Screen)
-    fun getClinicsStream(): Flow<List<Clinic>> = callbackFlow {
-        val subscription = clinicsCollection
-            .orderBy("rating", Query.Direction.DESCENDING)
-            .addSnapshotListener { snapshot, _ ->
-                if (snapshot != null) {
-                    val list = snapshot.documents.mapNotNull { doc ->
-                        doc.toObject(Clinic::class.java)?.copy(id = doc.id)
-                    }
-                    trySend(list)
-                }
+        clinicsRef.child(clinic.id).setValue(clinic)
+            .addOnSuccessListener { onComplete(true, null) }
+            .addOnFailureListener { e ->
+                Log.e(TAG, "Failed to update clinic", e)
+                onComplete(false, e.message ?: "Failed to update clinic")
             }
-        awaitClose { subscription.remove() }
     }
 
-    fun loginClinic(email: String, password: String, onResult: (Boolean, Clinic?) -> Unit) {
-        println("🔐 محاولة تسجيل الدخول للإيميل: $email")
+    fun getClinicsStream(): Flow<List<Clinic>> = callbackFlow {
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val list = snapshot.children.mapNotNull { child ->
+                    child.getValue(Clinic::class.java)?.copy(id = child.key ?: "")
+                }.sortedByDescending { it.rating }
+                trySend(list)
+            }
 
-        clinicsCollection
-            .whereEqualTo("email", email)
-            .get()
-            .addOnSuccessListener { snapshot ->
-                println("📄 عدد النتائج: ${snapshot.documents.size}")
-                if (!snapshot.isEmpty) {
-                    val clinic = snapshot.documents[0].toObject(Clinic::class.java)
-                    if (clinic != null && clinic.password == password) {
-                        println("✅ تسجيل الدخول ناجح!")
-                        onResult(true, clinic)
-                    } else {
-                        println("❌ كلمة المرور خاطئة أو البيانات null")
-                        onResult(false, null)
-                    }
-                } else {
-                    println("❌ لا توجد عيادة بهذا الإيميل")
-                    onResult(false, null)
+            override fun onCancelled(error: DatabaseError) {
+                Log.e(TAG, "Clinics stream cancelled: ${error.message}")
+            }
+        }
+        clinicsRef.addValueEventListener(listener)
+        awaitClose { clinicsRef.removeEventListener(listener) }
+    }
+
+    fun getReviewsStream(clinicId: String): Flow<List<Review>> = callbackFlow {
+        val ref = reviewsRef.child(clinicId)
+        val listener = object : ValueEventListener {
+            override fun onDataChange(snapshot: DataSnapshot) {
+                val list = snapshot.children.mapNotNull { child ->
+                    child.getValue(Review::class.java)?.copy(id = child.key ?: "")
+                }.sortedByDescending { it.timestamp }
+                trySend(list)
+            }
+
+            override fun onCancelled(error: DatabaseError) {
+                Log.e(TAG, "Reviews stream cancelled: ${error.message}")
+            }
+        }
+        ref.addValueEventListener(listener)
+        awaitClose { ref.removeEventListener(listener) }
+    }
+
+    fun addReview(review: Review, onComplete: (Boolean, String?) -> Unit) {
+        if (review.clinicId.isBlank()) {
+            onComplete(false, "Missing clinic ID")
+            return
+        }
+        val ref = reviewsRef.child(review.clinicId).push()
+        val key = ref.key ?: run {
+            onComplete(false, "Failed to generate review ID")
+            return
+        }
+        val reviewWithId = review.copy(id = key)
+        ref.setValue(reviewWithId)
+            .addOnSuccessListener {
+                // Recompute clinic review count and average rating
+                reviewsRef.child(review.clinicId).get().addOnSuccessListener { snap ->
+                    val all = snap.children.mapNotNull { it.getValue(Review::class.java) }
+                    val avg = if (all.isNotEmpty()) all.map { it.rating }.average() else 0.0
+                    val updates = mapOf<String, Any>(
+                        "reviews" to all.size,
+                        "rating" to (Math.round(avg * 10.0) / 10.0)
+                    )
+                    clinicsRef.child(review.clinicId).updateChildren(updates)
                 }
+                onComplete(true, null)
             }
             .addOnFailureListener { e ->
-                println("❌ فشل في الاستعلام: ${e.message}")
-                onResult(false, null)
+                Log.e(TAG, "Failed to add review", e)
+                onComplete(false, e.message ?: "Failed to add review")
             }
+    }
+
+    fun getCurrentAuthUid(): String? = auth.currentUser?.uid
+
+    fun logout() {
+        auth.signOut()
+    }
+
+    companion object {
+        private const val TAG = "ClinicRepository"
     }
 }

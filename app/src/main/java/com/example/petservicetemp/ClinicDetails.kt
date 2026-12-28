@@ -1,87 +1,126 @@
 package com.example.petservicetemp
 
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import android.widget.Toast
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.rememberNavController
+import coil.compose.rememberAsyncImagePainter
+import kotlin.math.roundToInt
 
+@Composable
+fun ClinicDetailsScreen(
+    clinicId: String,
+    clinicsViewModel: ClinicsViewModel,
+    userViewModel: UserViewModel,
+    navController: NavHostController
+) {
+    val clinics by clinicsViewModel.clinics.collectAsState()
+    val clinic = remember(clinics, clinicId) { clinics.firstOrNull { it.id == clinicId } }
+    val currentUser by userViewModel.currentUser.collectAsState()
+    val isFavorite = currentUser?.favoriteClinics?.contains(clinicId) == true
 
-class ClinicDetails : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent {
-            Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFFF8F8F8)) {
-                ClinicAppBar()
+    val reviews by remember(clinicId) {
+        clinicsViewModel.getReviewsStream(clinicId)
+    }.collectAsState(initial = emptyList())
+
+    val context = LocalContext.current
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(clinic?.name ?: "Clinic Details", textAlign = TextAlign.Center) },
+                backgroundColor = AppTheme.Primary,
+                contentColor = Color.White,
+                navigationIcon = {
+                    IconButton(onClick = { navController.popBackStack() }) {
+                        Icon(Icons.Default.ArrowBack, contentDescription = "Back")
+                    }
+                },
+                actions = {
+                    IconButton(onClick = {
+                        if (clinic != null) {
+                            userViewModel.toggleFavoriteClinic(clinic.id)
+                        }
+                    }) {
+                        Icon(
+                            imageVector = if (isFavorite) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
+                            contentDescription = "Favorite",
+                            tint = if (isFavorite) Color.Red else Color.White
+                        )
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        if (clinic == null) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("Clinic not found.", color = Color.Gray)
             }
+        } else {
+            ClinicBody(
+                clinic = clinic,
+                reviews = reviews,
+                onBookClick = { navController.navigate("booking/${clinic.id}") },
+                onSubmitReview = { comment, rating ->
+                    clinicsViewModel.addReview(
+                        clinicId = clinic.id,
+                        userId = currentUser?.id ?: "",
+                        userName = currentUser?.name?.ifBlank { "Anonymous" } ?: "Anonymous",
+                        comment = comment,
+                        rating = rating
+                    ) { success, err ->
+                        val msg = if (success) "Review added!" else (err ?: "Failed to add review")
+                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                    }
+                },
+                modifier = Modifier.padding(innerPadding)
+            )
         }
     }
 }
 
 @Composable
-fun ClinicDetailsScreen(
-    clinic: Clinic,
-    navController: NavHostController
-) {
-    ClinicAppBar(clinic = clinic, navController = navController)
-}
-
-@Preview
-@Composable
-fun ClinicAppBar(
-    clinic: Clinic? = null,
-    navController: NavHostController? = null
-) {
-    Scaffold(topBar = {
-        TopAppBar(
-            title = { Text(clinic?.name ?: "Clinic name", textAlign = TextAlign.Center) },
-            backgroundColor = Color(0xFF819067), // primary
-            contentColor = Color.White,
-            navigationIcon = {
-                IconButton(onClick = { navController?.popBackStack() }) {
-                    Icon(Icons.Default.ArrowBack, contentDescription = "Back")
-                }
-            },
-            actions = {
-                IconButton(onClick = { }) { Icon(Icons.Default.Favorite, contentDescription = "Favorite") }
-            }
-        )
-    }) { innerPadding ->
-        ClinicBody(clinic = clinic, navController = navController, modifier = Modifier.padding(innerPadding))
-    }
-}
-
-@Composable
 fun ClinicBody(
-    clinic: Clinic? = null,
-    navController: NavHostController? = null,
+    clinic: Clinic,
+    reviews: List<Review>,
+    onBookClick: () -> Unit,
+    onSubmitReview: (String, Double) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val filledStars = clinic.rating.roundToInt().coerceIn(0, 5)
+
     Column(modifier = modifier.fillMaxSize()) {
         Card(
             modifier = Modifier
@@ -98,46 +137,65 @@ fun ClinicBody(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(50.dp)
-                        .clip(RoundedCornerShape(50.dp))
-                        .background(Color(0xFF819067)), // primary
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(AppTheme.Primary),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("LOGO", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    NetworkImage(
+                        url = clinic.logoUrl,
+                        contentDescription = clinic.name,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Text(
+                            clinic.name.take(2).uppercase().ifBlank { "CL" },
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.width(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(clinic?.name ?: "Clinic Name", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = Color.Black)
+                    Text(
+                        clinic.name,
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.Black
+                    )
                     Spacer(modifier = Modifier.height(4.dp))
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        repeat(5) {
-                            Icon(Icons.Default.Star, contentDescription = "Rating", tint = Color(0xFFFFC107), modifier = Modifier.size(14.dp))
+                        for (star in 1..5) {
+                            Icon(
+                                imageVector = if (star <= filledStars) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                contentDescription = "Rating",
+                                tint = Color(0xFFFFC107),
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("${clinic?.rating ?: 5.0}", fontSize = 12.sp)
+                        Text("${clinic.rating}", fontSize = 12.sp)
                     }
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("${clinic?.reviews ?: 0} Reviews", fontSize = 12.sp, color = Color.Gray)
+                    Text("${clinic.reviews} Reviews", fontSize = 12.sp, color = Color.Gray)
                 }
 
                 Spacer(modifier = Modifier.width(8.dp))
 
                 Button(
-                    onClick = {
-                        clinic?.let {
-                            val encodedName = java.net.URLEncoder.encode(it.name, "UTF-8")
-                            val encodedLocation = java.net.URLEncoder.encode(it.location, "UTF-8")
-                            val encodedPhone = java.net.URLEncoder.encode(it.phoneNumber, "UTF-8")
-                            navController?.navigate(
-                                "booking/$encodedName/${it.rating}/${it.isOpen}/$encodedLocation/${it.reviews}/$encodedPhone"
-                            )
-                        }
-                    },
-                    modifier = Modifier.height(40.dp)
+                    onClick = onBookClick,
+                    modifier = Modifier.height(40.dp),
+                    colors = ButtonDefaults.buttonColors(backgroundColor = AppTheme.Primary)
                 ) {
-                    Text("Book your appointment", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "Book",
+                        color = Color.White,
+                        fontSize = 13.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }
@@ -168,8 +226,12 @@ fun ClinicBody(
                                 .padding(4.dp)
                                 .height(40.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSelected) Color(0xFF404C35) else Color.White)
-                                .border(width = if (isSelected) 0.dp else 1.dp, color = Color(0xFFCCCCCC), shape = RoundedCornerShape(10.dp))
+                                .background(if (isSelected) AppTheme.PrimaryDark else Color.White)
+                                .border(
+                                    width = if (isSelected) 0.dp else 1.dp,
+                                    color = Color(0xFFCCCCCC),
+                                    shape = RoundedCornerShape(10.dp)
+                                )
                                 .clickable { selectedTab = index },
                             contentAlignment = Alignment.Center
                         ) {
@@ -186,62 +248,125 @@ fun ClinicBody(
 
                 when (selectedTab) {
                     0 -> {
-                        Column {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .verticalScroll(rememberScrollState())
+                                .padding(8.dp)
+                        ) {
                             Text("About Clinic", fontWeight = FontWeight.Bold)
-                            Text("hjfjsrirsamamdfp9deuma.fmaespefjownflmfpskfoijkd[ksk")
+                            Text(
+                                clinic.about.ifBlank { "Professional veterinary and pet care services." }
+                            )
                             Spacer(modifier = Modifier.height(8.dp))
-                            Divider(); Spacer(modifier = Modifier.height(8.dp))
+                            Divider()
+                            Spacer(modifier = Modifier.height(8.dp))
+
                             Text("Working Hours", fontWeight = FontWeight.Bold)
-                            Text("Open from 9am to 8pm")
+                            Text(clinic.workingHours.ifBlank { "Not specified" })
                             Spacer(modifier = Modifier.height(8.dp))
-                            Divider(); Spacer(modifier = Modifier.height(8.dp))
+                            Divider()
+                            Spacer(modifier = Modifier.height(8.dp))
+
                             Text("Location", fontWeight = FontWeight.Bold)
-                            Text("City: ${clinic?.location ?: "Cairo"} — show in GPS")
+                            Text(clinic.location.ifBlank { "Not specified" })
                             Spacer(modifier = Modifier.height(8.dp))
-                            Divider(); Spacer(modifier = Modifier.height(8.dp))
-                            Text("Contacts", fontWeight = FontWeight.Bold)
-                            Text("Phone: ${clinic?.phoneNumber ?: "N/A"}, Instagram, Facebook")
+                            Divider()
                             Spacer(modifier = Modifier.height(8.dp))
-                            Divider(); Spacer(modifier = Modifier.height(8.dp))
+
+                            Text("Contact", fontWeight = FontWeight.Bold)
+                            Text("Phone: ${clinic.phoneNumber.ifBlank { "N/A" }}")
+                            if (clinic.email.isNotBlank()) {
+                                Text("Email: ${clinic.email}")
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Divider()
+                            Spacer(modifier = Modifier.height(8.dp))
+
                             Text("Services", fontWeight = FontWeight.Bold)
-                            Text("Grooming...")
+                            Text(
+                                if (clinic.services.isNotEmpty()) {
+                                    clinic.services.joinToString(", ")
+                                } else {
+                                    "General Pet Care"
+                                }
+                            )
+
+                            if (clinic.licenseUrl.isNotBlank()) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                Divider()
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Text("Clinic License", fontWeight = FontWeight.Bold)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(180.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(AppTheme.Primary),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    NetworkImage(
+                                        url = clinic.licenseUrl,
+                                        contentDescription = "Clinic License",
+                                        modifier = Modifier.fillMaxSize()
+                                    ) {
+                                        Text("License unavailable", color = Color.White)
+                                    }
+                                }
+                            }
                         }
                     }
                     1 -> {
                         var reviewText by remember { mutableStateOf("") }
+                        var reviewRating by remember { mutableStateOf(5) }
                         var isWritingReview by remember { mutableStateOf(false) }
-                        val reviews = remember { mutableStateListOf<String>() } // List of existing reviews
-                        val primary = Color(0xFF819067)
-                        val primaryDark = Color(0xFF404C35)
 
                         LazyColumn(
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(16.dp),
+                                .fillMaxSize()
+                                .padding(8.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            // TextField للكتابة
+                            item {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text("Rating:", fontWeight = FontWeight.Medium)
+                                    for (star in 1..5) {
+                                        Icon(
+                                            imageVector = if (star <= reviewRating) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = "Rate $star",
+                                            tint = Color(0xFFFFC107),
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clickable { reviewRating = star }
+                                        )
+                                    }
+                                }
+                            }
+
                             item {
                                 OutlinedTextField(
                                     value = reviewText,
                                     onValueChange = {
                                         reviewText = it
-                                        isWritingReview = it.isNotEmpty() // يظهر الزرارين لما المستخدم يبدأ يكتب
+                                        isWritingReview = it.isNotBlank()
                                     },
                                     label = { Text("Write your review") },
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(120.dp),
+                                        .height(110.dp),
                                     placeholder = { Text("Type your review here...") },
-                                    maxLines = 5,
+                                    maxLines = 4,
                                     colors = TextFieldDefaults.outlinedTextFieldColors(
-                                        focusedBorderColor = primary,
-                                        cursorColor = primaryDark
+                                        focusedBorderColor = AppTheme.Primary,
+                                        cursorColor = AppTheme.PrimaryDark
                                     )
                                 )
                             }
 
-                            // Row للزرارين Add & Cancel
                             if (isWritingReview) {
                                 item {
                                     Row(
@@ -250,20 +375,19 @@ fun ClinicBody(
                                     ) {
                                         Button(
                                             onClick = {
-                                                reviews.add(reviewText)  // اضيف الـ review للقائمة
-                                                reviewText = ""          // فرغ الـ text field
+                                                onSubmitReview(reviewText, reviewRating.toDouble())
+                                                reviewText = ""
                                                 isWritingReview = false
                                             },
                                             modifier = Modifier.padding(end = 8.dp),
-                                            colors = ButtonDefaults.buttonColors(backgroundColor = primary)
+                                            colors = ButtonDefaults.buttonColors(backgroundColor = AppTheme.Primary)
                                         ) {
                                             Text("Add Review", color = Color.White)
                                         }
-
                                         Button(
                                             onClick = {
-                                                reviewText = ""          // امسح النص
-                                                isWritingReview = false  // رجع الحالة للـ default
+                                                reviewText = ""
+                                                isWritingReview = false
                                             },
                                             colors = ButtonDefaults.buttonColors(backgroundColor = Color.Gray)
                                         ) {
@@ -273,39 +397,47 @@ fun ClinicBody(
                                 }
                             }
 
-                            // Spacer
-                            item {
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-
-                            // قائمة الـ reviews
                             if (reviews.isEmpty()) {
                                 item {
                                     Text(
                                         "No reviews yet.",
                                         color = Color.Gray,
-                                        modifier = Modifier.align(Alignment.CenterHorizontally)
+                                        modifier = Modifier.fillMaxWidth(),
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                             } else {
-                                items(reviews) { review ->
+                                items(reviews, key = { it.id }) { review ->
                                     Card(
                                         modifier = Modifier.fillMaxWidth(),
                                         shape = RoundedCornerShape(12.dp),
                                         elevation = 4.dp,
                                         backgroundColor = Color.White
                                     ) {
-                                        Text(
-                                            review,
-                                            modifier = Modifier.padding(12.dp),
-                                            color = primaryDark
-                                        )
+                                        Column(modifier = Modifier.padding(12.dp)) {
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.SpaceBetween
+                                            ) {
+                                                Text(
+                                                    text = review.userName.ifBlank { "Anonymous" },
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = AppTheme.PrimaryDark
+                                                )
+                                                Text(
+                                                    text = "★ ${review.rating}",
+                                                    color = Color(0xFFFFC107),
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            Text(review.comment, color = AppTheme.PrimaryDark)
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-
                 }
             }
         }

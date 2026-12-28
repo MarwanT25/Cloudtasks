@@ -1,5 +1,6 @@
 package com.example.petservicetemp
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -10,34 +11,36 @@ import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Logout
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
-import java.sql.DriverManager.println
 
 @Composable
 fun ClinicProfileScreen(
-    clinicName: String = "Clinic Name",
+    clinicsViewModel: ClinicsViewModel,
     navController: NavHostController?
 ) {
-    val primary = Color(0xFF819067)
-    val primaryDark = Color(0xFF404C35)
-    val backgroundLight = Color(0xFFF8F8F8)
+    val primary = AppTheme.Primary
+    val primaryDark = AppTheme.PrimaryDark
+    val backgroundLight = AppTheme.BackgroundLight
+    val context = LocalContext.current
+
+    val currentClinic by clinicsViewModel.currentClinic.collectAsState()
 
     var isEditing by remember { mutableStateOf(false) }
-    var clinicNameState by remember { mutableStateOf(clinicName) }
-    var address by remember { mutableStateOf("Cairo, Egypt") }
-    var city by remember { mutableStateOf("Cairo") }
-    var phone by remember { mutableStateOf("01234567890") }
-    var workingHours by remember { mutableStateOf("9am - 8pm") }
-    var aboutClinic by remember { mutableStateOf("We provide the best pet care services...") }
-    var services by remember { mutableStateOf("Grooming, Checkup, Vaccine") }
+    var clinicNameState by remember(currentClinic) { mutableStateOf(currentClinic?.name ?: "") }
+    var location by remember(currentClinic) { mutableStateOf(currentClinic?.location ?: "") }
+    var phone by remember(currentClinic) { mutableStateOf(currentClinic?.phoneNumber ?: "") }
+    var workingHours by remember(currentClinic) { mutableStateOf(currentClinic?.workingHours ?: "") }
+    var aboutClinic by remember(currentClinic) { mutableStateOf(currentClinic?.about ?: "") }
+    var servicesText by remember(currentClinic) {
+        mutableStateOf(currentClinic?.services?.joinToString(", ") ?: "")
+    }
 
     Scaffold(
         topBar = {
@@ -52,11 +55,7 @@ fun ClinicProfileScreen(
                 },
                 actions = {
                     IconButton(onClick = { isEditing = !isEditing }) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = "Edit",
-                            tint = Color.White
-                        )
+                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color.White)
                     }
                 }
             )
@@ -73,7 +72,6 @@ fun ClinicProfileScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Clinic Info Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -100,18 +98,9 @@ fun ClinicProfileScreen(
                     )
 
                     OutlinedTextField(
-                        value = address,
-                        onValueChange = { if (isEditing) address = it },
-                        label = { Text("Address") },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = isEditing,
-                        readOnly = !isEditing
-                    )
-
-                    OutlinedTextField(
-                        value = city,
-                        onValueChange = { if (isEditing) city = it },
-                        label = { Text("City") },
+                        value = location,
+                        onValueChange = { if (isEditing) location = it },
+                        label = { Text("Location") },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = isEditing,
                         readOnly = !isEditing
@@ -137,7 +126,6 @@ fun ClinicProfileScreen(
                 }
             }
 
-            // About Clinic Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -168,7 +156,6 @@ fun ClinicProfileScreen(
                 }
             }
 
-            // Services Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -186,8 +173,8 @@ fun ClinicProfileScreen(
                     )
 
                     OutlinedTextField(
-                        value = services,
-                        onValueChange = { if (isEditing) services = it },
+                        value = servicesText,
+                        onValueChange = { if (isEditing) servicesText = it },
                         label = { Text("Services Offered") },
                         modifier = Modifier.fillMaxWidth(),
                         enabled = isEditing,
@@ -197,20 +184,32 @@ fun ClinicProfileScreen(
                 }
             }
 
-            // Save Button (only shown when editing)
             if (isEditing) {
                 Button(
                     onClick = {
-                        // Save changes
-                        println("Saving clinic profile:")
-                        println("Name: $clinicNameState")
-                        println("Address: $address")
-                        println("City: $city")
-                        println("Phone: $phone")
-                        println("Working Hours: $workingHours")
-                        println("About: $aboutClinic")
-                        println("Services: $services")
-                        isEditing = false
+                        val existing = currentClinic
+                        if (existing != null) {
+                            val updatedServices = servicesText
+                                .split(",")
+                                .map { it.trim() }
+                                .filter { it.isNotEmpty() }
+                            val updated = existing.copy(
+                                name = clinicNameState.trim(),
+                                location = location.trim(),
+                                phoneNumber = phone.trim(),
+                                workingHours = workingHours.trim(),
+                                about = aboutClinic.trim(),
+                                services = updatedServices
+                            )
+                            clinicsViewModel.updateCurrentClinic(updated) { success, err ->
+                                if (success) {
+                                    isEditing = false
+                                    Toast.makeText(context, "Clinic profile saved!", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(context, err ?: "Failed to save", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -227,10 +226,9 @@ fun ClinicProfileScreen(
                 }
             }
 
-            // Logout Button
             Button(
                 onClick = {
-                    // Logout and navigate to choose account screen
+                    clinicsViewModel.logout()
                     navController?.navigate("choose_account") {
                         popUpTo(0) { inclusive = true }
                     }
@@ -239,7 +237,7 @@ fun ClinicProfileScreen(
                     .fillMaxWidth()
                     .height(56.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFF44336))
+                colors = ButtonDefaults.buttonColors(backgroundColor = AppTheme.StatusCancelled)
             ) {
                 Icon(
                     Icons.Default.Logout,
@@ -258,10 +256,3 @@ fun ClinicProfileScreen(
         }
     }
 }
-
-@Preview
-@Composable
-fun ClinicProfileScreenPreview() {
-    ClinicProfileScreen(clinicName = "Happy Paws Clinic", navController = null)
-}
-

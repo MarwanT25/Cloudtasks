@@ -1,96 +1,88 @@
-package com.example.petservicetemp.ui
+package com.example.petservicetemp
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
-
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material.MaterialTheme
 import androidx.compose.material.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.petservicetemp.ui.theme.PetServiceTempTheme
-import com.google.firebase.FirebaseApp
-import com.google.firebase.firestore.FirebaseFirestore
-import java.net.URLDecoder
-import java.util.*
-import android.os.Handler
-import android.os.Looper
+import com.google.firebase.messaging.FirebaseMessaging
+
 class MainActivity : ComponentActivity() {
+
+    private val requestNotificationPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { isGranted ->
+            Log.d(TAG, "POST_NOTIFICATIONS permission granted: $isGranted")
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
-        // اختبر اتصال Firebase
-       // testFirebaseConnection()
+        NotificationHelper.createNotificationChannel(this)
+        requestNotificationPermissionIfNeeded()
+        logFcmToken()
 
         setContent {
             PetServiceTempTheme {
                 Surface(
                     modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFFF8F8F8)
+                    color = MaterialTheme.colors.background
                 ) {
                     Navigation()
                 }
             }
         }
     }
-   private fun testFirebaseConnection() {
-        try {
-            Log.d("FIREBASE_TEST", "🚀 بدء اختبار اتصال Firebase...")
 
-            // الطريقة 1: استخدمي getInstance مباشرة
-            try {
-                val db = FirebaseFirestore.getInstance()
-                Log.d("FIREBASE_TEST", "✅ نجاح - Firestore instance created")
-
-                // اختبر عملية بسيطة
-                db.collection("test").document("quick_test")
-                    .set(hashMapOf("timestamp" to System.currentTimeMillis()))
-                    .addOnSuccessListener {
-                        Log.d("FIREBASE_TEST", "🎉 نجاح كتابة البيانات!")
-                    }
-                    .addOnFailureListener { e ->
-                        Log.e("FIREBASE_TEST", "❌ فشل الكتابة: ${e.message}")
-                    }
-
-            } catch (e: Exception) {
-                Log.e("FIREBASE_TEST", "❌ فشل الطريقة 1: ${e.message}")
-
-                // الطريقة 2: استخدمي initializeApp يدوياً
-                try {
-                    Log.d("FIREBASE_TEST", "🔧 جرب الطريقة 2: التهيئة اليدوية...")
-                    FirebaseApp.initializeApp(this)
-
-                    // انتظري قليلاً ثم جربي مرة أخرى
-                    Handler(Looper.getMainLooper()).postDelayed({
-                        try {
-                            val db2 = FirebaseFirestore.getInstance()
-                            Log.d("FIREBASE_TEST", "✅ نجاح الطريقة 2 - Firestore instance created")
-                        } catch (e2: Exception) {
-                            Log.e("FIREBASE_TEST", "❌ فشل الطريقة 2: ${e2.message}")
-                        }
-                    }, 1000)
-
-                } catch (e2: Exception) {
-                    Log.e("FIREBASE_TEST", "💥 فشل كامل: ${e2.message}")
-                }
+    private fun requestNotificationPermissionIfNeeded() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                requestNotificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
-
-        } catch (e: Exception) {
-            Log.e("FIREBASE_TEST", "💥 خطأ عام: ${e.message}")
         }
+    }
+
+    private fun logFcmToken() {
+        FirebaseMessaging.getInstance().token
+            .addOnSuccessListener { token ->
+                Log.d(TAG, "FCM Token: $token")
+            }
+            .addOnFailureListener { e ->
+                Log.w(TAG, "Fetching FCM registration token failed", e)
+            }
+    }
+
+    companion object {
+        private const val TAG = "CoCoFCM"
     }
 }
 
 @Composable
 fun Navigation() {
     val navController = rememberNavController()
+    // Shared ViewModels scoped to the Activity so logged-in sessions survive screen navigation
+    val clinicsViewModel: ClinicsViewModel = viewModel()
+    val userViewModel: UserViewModel = viewModel()
+    val shopViewModel: ShopViewModel = viewModel()
 
     NavHost(
         navController = navController,
@@ -106,101 +98,85 @@ fun Navigation() {
             )
         ) { backStackEntry ->
             val accountType = backStackEntry.arguments?.getString("accountType") ?: "user"
-            LoginSignupScreen(accountType = accountType, navController = navController)
-        }
-        composable("signup_clinic") {
-            SignupClinicScreen(navController = navController)
-        }
-        composable("signup_user") {
-            SignupUserScreen(navController = navController)
+            LoginSignupScreen(
+                accountType = accountType,
+                navController = navController,
+                clinicsViewModel = clinicsViewModel,
+                userViewModel = userViewModel
+            )
         }
         composable("clinics") {
-            ClinicScreen(navController = navController)
+            ClinicScreen(
+                navController = navController,
+                clinicsViewModel = clinicsViewModel,
+                userViewModel = userViewModel,
+                shopViewModel = shopViewModel
+            )
         }
         composable(
-            route = "booking/{clinicName}/{rating}/{isOpen}/{location}/{reviews}/{phoneNumber}",
+            route = "clinic_details/{clinicId}",
             arguments = listOf(
-                navArgument("clinicName") { type = NavType.StringType },
-                navArgument("rating") { type = NavType.FloatType },
-                navArgument("isOpen") { type = NavType.BoolType },
-                navArgument("location") { type = NavType.StringType },
-                navArgument("reviews") { type = NavType.IntType },
-                navArgument("phoneNumber") { type = NavType.StringType }
+                navArgument("clinicId") { type = NavType.StringType }
             )
         ) { backStackEntry ->
-            val clinicName = URLDecoder.decode(backStackEntry.arguments?.getString("clinicName") ?: "", "UTF-8")
-            val rating = backStackEntry.arguments?.getFloat("rating") ?: 0f
-            val isOpen = backStackEntry.arguments?.getBoolean("isOpen") ?: false
-            val location = URLDecoder.decode(backStackEntry.arguments?.getString("location") ?: "", "UTF-8")
-            val reviews = backStackEntry.arguments?.getInt("reviews") ?: 0
-            val phoneNumber = URLDecoder.decode(backStackEntry.arguments?.getString("phoneNumber") ?: "", "UTF-8")
-
-            BookingScreenStyled(
-                clinicName = clinicName,
-                rating = rating.toDouble(),
-                isOpen = isOpen,
-                location = location,
-                reviews = reviews,
-                phoneNumber = phoneNumber,
+            val clinicId = backStackEntry.arguments?.getString("clinicId") ?: ""
+            ClinicDetailsScreen(
+                clinicId = clinicId,
+                clinicsViewModel = clinicsViewModel,
+                userViewModel = userViewModel,
                 navController = navController
             )
         }
         composable(
-            route = "clinic_home/{clinicName}",
+            route = "booking/{clinicId}",
             arguments = listOf(
-                navArgument("clinicName") { type = NavType.StringType }
+                navArgument("clinicId") { type = NavType.StringType }
             )
         ) { backStackEntry ->
-            val clinicName = URLDecoder.decode(backStackEntry.arguments?.getString("clinicName") ?: "Clinic", "UTF-8")
-            ClinicHomeScreen(clinicName = clinicName, navController = navController)
+            val clinicId = backStackEntry.arguments?.getString("clinicId") ?: ""
+            BookingScreenStyled(
+                clinicId = clinicId,
+                clinicsViewModel = clinicsViewModel,
+                userViewModel = userViewModel,
+                navController = navController
+            )
         }
-        composable(
-            route = "clinic_profile/{clinicName}",
-            arguments = listOf(
-                navArgument("clinicName") { type = NavType.StringType }
+        composable("clinic_home") {
+            ClinicHomeScreen(
+                clinicsViewModel = clinicsViewModel,
+                navController = navController
             )
-        ) { backStackEntry ->
-            val clinicName = URLDecoder.decode(backStackEntry.arguments?.getString("clinicName") ?: "Clinic", "UTF-8")
-            ClinicProfileScreen(clinicName = clinicName, navController = navController)
         }
-        composable(
-            route = "clinic_details/{clinicName}/{rating}/{isOpen}/{location}/{reviews}/{phoneNumber}",
-            arguments = listOf(
-                navArgument("clinicName") { type = NavType.StringType },
-                navArgument("rating") { type = NavType.FloatType },
-                navArgument("isOpen") { type = NavType.BoolType },
-                navArgument("location") { type = NavType.StringType },
-                navArgument("reviews") { type = NavType.IntType },
-                navArgument("phoneNumber") { type = NavType.StringType }
+        composable("clinic_profile") {
+            ClinicProfileScreen(
+                clinicsViewModel = clinicsViewModel,
+                navController = navController
             )
-        ) { backStackEntry ->
-            val clinicName = URLDecoder.decode(backStackEntry.arguments?.getString("clinicName") ?: "", "UTF-8")
-            val rating = backStackEntry.arguments?.getFloat("rating") ?: 0f
-            val isOpen = backStackEntry.arguments?.getBoolean("isOpen") ?: false
-            val location = URLDecoder.decode(backStackEntry.arguments?.getString("location") ?: "", "UTF-8")
-            val reviews = backStackEntry.arguments?.getInt("reviews") ?: 0
-            val phoneNumber = URLDecoder.decode(backStackEntry.arguments?.getString("phoneNumber") ?: "", "UTF-8")
-
-            val clinic = Clinic(
-                id = UUID.randomUUID().toString(),
-                name = clinicName,
-                email = "",
-                phoneNumber = phoneNumber,
-                location = location,
-                workingHours = "",
-                logoBase64 = "",
-                licenseBase64 = "",
-                password = "",
-                services = emptyList(),
-                rating = rating.toDouble(),
-                isOpen = isOpen,
-                reviews = reviews
-            )
-            ClinicDetailsScreen(clinic = clinic, navController = navController)
         }
         composable("user_profile") {
-            UserProfileScreen(navController = navController)
+            UserProfileScreen(
+                userViewModel = userViewModel,
+                navController = navController
+            )
         }
         composable("user_home") {
-            UserHomeScreen(navController = navController)
+            UserHomeScreen(
+                userViewModel = userViewModel,
+                navController = navController
+            )
         }
+        composable(
+            route = "user_booking_details/{bookingId}",
+            arguments = listOf(
+                navArgument("bookingId") { type = NavType.StringType }
+            )
+        ) { backStackEntry ->
+            val bookingId = backStackEntry.arguments?.getString("bookingId") ?: ""
+            UserBookingDetailsScreen(
+                bookingId = bookingId,
+                userViewModel = userViewModel,
+                navController = navController
+            )
+        }
+    }
+}

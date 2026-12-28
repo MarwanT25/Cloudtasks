@@ -1,52 +1,39 @@
 package com.example.petservicetemp
 
+import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Person
-import androidx.compose.runtime.*
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 
-data class Booking(
-    val id: String,
-    val customerName: String,
-    val service: String,
-    val date: String,
-    val time: String,
-    val status: String // "Pending", "Confirmed", "Completed", "Cancelled"
-)
-
 @Composable
 fun ClinicHomeScreen(
-    clinicName: String = "Clinic Name",
+    clinicsViewModel: ClinicsViewModel,
     navController: NavHostController?
 ) {
-    val primary = Color(0xFF819067)
-    val primaryDark = Color(0xFF404C35)
-    val backgroundLight = Color(0xFFF8F8F8)
+    val primary = AppTheme.Primary
+    val primaryDark = AppTheme.PrimaryDark
+    val backgroundLight = AppTheme.BackgroundLight
+    val context = LocalContext.current
 
-    // Sample bookings data
-    val bookings = remember {
-        listOf(
-            Booking("1", "Ahmed Mohamed", "Grooming", "15/12/2024", "10:00 AM", "Pending"),
-            Booking("2", "Sara Ali", "Checkup", "15/12/2024", "2:00 PM", "Confirmed"),
-            Booking("3", "Mohamed Hassan", "Vaccine", "16/12/2024", "11:00 AM", "Pending"),
-            Booking("4", "Fatma Ibrahim", "Grooming", "16/12/2024", "3:00 PM", "Confirmed"),
-            Booking("5", "Omar Khaled", "Checkup", "17/12/2024", "9:00 AM", "Pending")
-        )
-    }
+    val currentClinic by clinicsViewModel.currentClinic.collectAsState()
+    val bookings by clinicsViewModel.clinicBookings.collectAsState()
+    val clinicName = currentClinic?.name?.ifBlank { "My Clinic" } ?: "My Clinic"
 
     Scaffold(
         topBar = {
@@ -55,10 +42,7 @@ fun ClinicHomeScreen(
                 backgroundColor = primary,
                 contentColor = Color.White,
                 actions = {
-                    IconButton(onClick = {
-                        val encodedName = java.net.URLEncoder.encode(clinicName, "UTF-8")
-                        navController?.navigate("clinic_profile/$encodedName")
-                    }) {
+                    IconButton(onClick = { navController?.navigate("clinic_profile") }) {
                         Icon(Icons.Default.Person, contentDescription = "Profile", tint = Color.White)
                     }
                 }
@@ -71,7 +55,6 @@ fun ClinicHomeScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Welcome Card
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -87,8 +70,7 @@ fun ClinicHomeScreen(
                     Text(
                         text = "Welcome back!",
                         fontSize = 18.sp,
-                        color = Color.White,
-                        fontWeight = FontWeight.Normal
+                        color = Color.White
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
@@ -100,23 +82,49 @@ fun ClinicHomeScreen(
                 }
             }
 
-            // Bookings Section
             Text(
-                text = "Bookings",
+                text = "Bookings (${bookings.size})",
                 fontSize = 20.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                 color = primaryDark
             )
 
-            // Bookings List
-            LazyColumn(
-                modifier = Modifier.fillMaxSize(),
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(bookings) { booking ->
-                    BookingCard(booking = booking)
+            if (bookings.isEmpty()) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "No customer bookings yet.",
+                        color = Color.Gray,
+                        textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(bookings, key = { it.id }) { booking ->
+                        BookingCard(
+                            booking = booking,
+                            onStatusChange = { newStatus ->
+                                clinicsViewModel.updateBookingStatus(booking.id, newStatus) { ok, err ->
+                                    if (!ok) {
+                                        Toast.makeText(
+                                            context,
+                                            err ?: "Failed to update status",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                }
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -124,16 +132,18 @@ fun ClinicHomeScreen(
 }
 
 @Composable
-fun BookingCard(booking: Booking) {
-    val primary = Color(0xFF819067)
-    val primaryDark = Color(0xFF404C35)
+fun BookingCard(
+    booking: Booking,
+    onStatusChange: (String) -> Unit
+) {
+    val primaryDark = AppTheme.PrimaryDark
 
     val statusColor = when (booking.status) {
-        "Pending" -> Color(0xFFFF9800)
-        "Confirmed" -> Color(0xFF4CAF50)
-        "Completed" -> Color(0xFF2196F3)
-        "Cancelled" -> Color(0xFFF44336)
-        else -> Color.Gray
+        "Pending" -> AppTheme.StatusPending
+        "Confirmed" -> AppTheme.StatusConfirmed
+        "Completed" -> AppTheme.StatusCompleted
+        "Cancelled" -> AppTheme.StatusCancelled
+        else -> AppTheme.Gray
     }
 
     Card(
@@ -178,11 +188,7 @@ fun BookingCard(booking: Booking) {
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column {
-                    Text(
-                        text = "Service",
-                        fontSize = 12.sp,
-                        color = Color.Gray
-                    )
+                    Text(text = "Service", fontSize = 12.sp, color = Color.Gray)
                     Text(
                         text = booking.service,
                         fontSize = 14.sp,
@@ -190,13 +196,8 @@ fun BookingCard(booking: Booking) {
                         color = primaryDark
                     )
                 }
-
                 Column {
-                    Text(
-                        text = "Date",
-                        fontSize = 12.sp,
-                        color = Color.Gray
-                    )
+                    Text(text = "Date", fontSize = 12.sp, color = Color.Gray)
                     Text(
                         text = booking.date,
                         fontSize = 14.sp,
@@ -204,13 +205,8 @@ fun BookingCard(booking: Booking) {
                         color = primaryDark
                     )
                 }
-
                 Column {
-                    Text(
-                        text = "Time",
-                        fontSize = 12.sp,
-                        color = Color.Gray
-                    )
+                    Text(text = "Time", fontSize = 12.sp, color = Color.Gray)
                     Text(
                         text = booking.time,
                         fontSize = 14.sp,
@@ -219,13 +215,37 @@ fun BookingCard(booking: Booking) {
                     )
                 }
             }
+
+            if (booking.status == "Pending" || booking.status == "Confirmed") {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (booking.status == "Pending") {
+                        Button(
+                            onClick = { onStatusChange("Confirmed") },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(backgroundColor = AppTheme.StatusConfirmed)
+                        ) {
+                            Text("Confirm", color = Color.White, fontSize = 12.sp)
+                        }
+                    } else {
+                        Button(
+                            onClick = { onStatusChange("Completed") },
+                            modifier = Modifier.weight(1f),
+                            colors = ButtonDefaults.buttonColors(backgroundColor = AppTheme.StatusCompleted)
+                        ) {
+                            Text("Complete", color = Color.White, fontSize = 12.sp)
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = { onStatusChange("Cancelled") },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Cancel", color = AppTheme.StatusCancelled, fontSize = 12.sp)
+                    }
+                }
+            }
         }
     }
 }
-
-@Preview
-@Composable
-fun ClinicHomeScreenPreview() {
-    ClinicHomeScreen(clinicName = "Happy Paws Clinic", navController = null)
-}
-

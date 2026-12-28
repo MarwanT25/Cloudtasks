@@ -1,75 +1,103 @@
 package com.example.petservicetemp
 
-import com.google.firebase.firestore.FirebaseFirestore
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.callbackFlow
+import android.util.Log
+import com.google.firebase.auth.FirebaseAuth
 
 class UserRepository {
 
-    private val db = FirebaseFirestore.getInstance()
-    private val usersCollection = db.collection("users")
+    private val auth = FirebaseAuth.getInstance()
+    private val db = FirebaseConfig.getDatabase()
+    private val usersRef = db.getReference("users")
 
-    // إضافة مستخدم جديد
-    fun addUser(user: User, onComplete: (Boolean, String?) -> Unit) {
-        println("🚀 [UserRepository] بدء حفظ المستخدم...")
-        println("📝 بيانات المستخدم: ${user.name}, ${user.email}, عدد الحيوانات: ${user.pets.size}")
-
-        usersCollection.add(user)
-            .addOnSuccessListener { documentReference ->
-                println("✅ [UserRepository] تم حفظ المستخدم بنجاح! الرقم: ${documentReference.id}")
-                onComplete(true, null)
+    fun signUpUser(
+        email: String,
+        password: String,
+        user: User,
+        onComplete: (Boolean, User?, String?) -> Unit
+    ) {
+        auth.createUserWithEmailAndPassword(email.trim(), password)
+            .addOnSuccessListener { result ->
+                val uid = result.user?.uid
+                if (uid == null) {
+                    onComplete(false, null, "Failed to create authentication account")
+                    return@addOnSuccessListener
+                }
+                val userWithId = user.copy(id = uid, email = email.trim())
+                usersRef.child(uid).setValue(userWithId)
+                    .addOnSuccessListener {
+                        onComplete(true, userWithId, null)
+                    }
+                    .addOnFailureListener { e ->
+                        Log.e(TAG, "Failed to save user profile", e)
+                        result.user?.delete()
+                        onComplete(false, null, e.message ?: "Failed to save user")
+                    }
             }
             .addOnFailureListener { e ->
-                println("❌ [UserRepository] فشل حفظ المستخدم: ${e.message}")
-                onComplete(false, "Failed to save user: ${e.message}")
+                Log.e(TAG, "User sign-up failed", e)
+                onComplete(false, null, e.message ?: "Sign-up failed")
             }
     }
 
-    // تسجيل الدخول
-    fun loginUser(email: String, password: String, onResult: (Boolean, User?) -> Unit) {
-        println("🔐 [UserRepository] محاولة تسجيل الدخول: $email")
-
-        usersCollection
-            .whereEqualTo("email", email)
-            .get()
-            .addOnSuccessListener { snapshot ->
-                println("📄 [UserRepository] عدد النتائج: ${snapshot.documents.size}")
-                if (!snapshot.isEmpty) {
-                    val user = snapshot.documents[0].toObject(User::class.java)
-                    if (user != null && user.password == password) {
-                        println("✅ [UserRepository] تسجيل الدخول ناجح!")
-                        onResult(true, user)
+    fun loginUser(
+        email: String,
+        password: String,
+        onResult: (Boolean, User?, String?) -> Unit
+    ) {
+        auth.signInWithEmailAndPassword(email.trim(), password)
+            .addOnSuccessListener { result ->
+                val uid = result.user?.uid
+                if (uid == null) {
+                    onResult(false, null, "Authentication failed")
+                    return@addOnSuccessListener
+                }
+                getUserById(uid) { user ->
+                    if (user != null) {
+                        onResult(true, user, null)
                     } else {
-                        println("❌ [UserRepository] كلمة المرور خاطئة")
-                        onResult(false, null)
+                        auth.signOut()
+                        onResult(false, null, "No user account found for this email")
                     }
-                } else {
-                    println("❌ [UserRepository] لا يوجد مستخدم بهذا الإيميل")
-                    onResult(false, null)
                 }
             }
             .addOnFailureListener { e ->
-                println("❌ [UserRepository] فشل في الاستعلام: ${e.message}")
-                onResult(false, null)
+                Log.e(TAG, "User login failed", e)
+                onResult(false, null, e.message ?: "Invalid email or password")
             }
     }
 
-    // الحصول على مستخدم بالرقم
     fun getUserById(userId: String, onResult: (User?) -> Unit) {
-        usersCollection.document(userId).get()
-            .addOnSuccessListener { document ->
-                onResult(document.toObject(User::class.java))
+        usersRef.child(userId).get()
+            .addOnSuccessListener { snapshot ->
+                val user = snapshot.getValue(User::class.java)
+                onResult(user?.copy(id = snapshot.key ?: userId))
             }
-            .addOnFailureListener {
+            .addOnFailureListener { e ->
+                Log.e(TAG, "Failed to fetch user $userId", e)
                 onResult(null)
             }
     }
 
-    // تحديث بيانات المستخدم
-    fun updateUser(userId: String, user: User, onComplete: (Boolean) -> Unit) {
-        usersCollection.document(userId).set(user)
-            .addOnSuccessListener { onComplete(true) }
-            .addOnFailureListener { onComplete(false) }
+    fun updateUser(user: User, onComplete: (Boolean, String?) -> Unit) {
+        if (user.id.isBlank()) {
+            onComplete(false, "Missing user ID")
+            return
+        }
+        usersRef.child(user.id).setValue(user)
+            .addOnSuccessListener { onComplete(true, null) }
+            .addOnFailureListener { e ->
+                Log.e(TAG, "Failed to update user", e)
+                onComplete(false, e.message ?: "Failed to update profile")
+            }
+    }
+
+    fun getCurrentAuthUid(): String? = auth.currentUser?.uid
+
+    fun logout() {
+        auth.signOut()
+    }
+
+    companion object {
+        private const val TAG = "UserRepository"
     }
 }

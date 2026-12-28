@@ -1,7 +1,5 @@
 <resources>
-    <string name="app_name">PetServiceTemp</string>
-    <string name="title_activity_clinics_screen">ClinicsScreen</string>
-    <string name="title_activity_clinic_details">ClinicDetails</string>
-    <string name="title_activity_booking_screen">BookingScreen</string>
-    <string name="title_activity_maps_screen">MapsScreen</string>
+    <string name="app_name">CoCo Pet Care</string>
+    <string name="default_notification_channel_id">coco_notifications</string>
+    <string name="default_notification_channel_name">CoCo Notifications</string>
 </resources>

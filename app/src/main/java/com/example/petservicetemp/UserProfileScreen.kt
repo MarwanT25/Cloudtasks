@@ -1,5 +1,7 @@
 package com.example.petservicetemp
 
+import android.widget.Toast
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -16,42 +18,41 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
 import androidx.navigation.NavHostController
-import android.widget.Toast
-import android.content.Context
-import androidx.compose.foundation.background
 
 @Composable
 fun UserProfileScreen(
+    userViewModel: UserViewModel,
     navController: NavHostController?
 ) {
-    val primary = Color(0xFF819067)
-    val primaryDark = Color(0xFF404C35)
-    val backgroundLight = Color(0xFFF8F8F8)
+    val primary = AppTheme.Primary
+    val primaryDark = AppTheme.PrimaryDark
+    val backgroundLight = AppTheme.BackgroundLight
+    val context = LocalContext.current
+
+    val currentUser by userViewModel.currentUser.collectAsState()
 
     var isEditing by remember { mutableStateOf(false) }
-    var userName by remember { mutableStateOf("Ahmed Mohamed") }
-    var userPhone by remember { mutableStateOf("01234567890") }
-    var userEmail by remember { mutableStateOf("ahmed@example.com") }
-    var numberOfPets by remember { mutableStateOf("2") }
-    var pets by remember { mutableStateOf(listOf("Cat", "Dog")) }
+    var userName by remember(currentUser) { mutableStateOf(currentUser?.name ?: "") }
+    var userPhone by remember(currentUser) { mutableStateOf(currentUser?.phone ?: "") }
+    var userEmail by remember(currentUser) { mutableStateOf(currentUser?.email ?: "") }
+    var numberOfPets by remember(currentUser) {
+        mutableStateOf((currentUser?.pets?.size ?: 0).toString())
+    }
+    var pets by remember(currentUser) {
+        mutableStateOf(currentUser?.pets ?: emptyList())
+    }
     var showLogoutDialog by remember { mutableStateOf(false) }
 
-    // Update pets list when numberOfPets changes
     LaunchedEffect(numberOfPets) {
-        val count = numberOfPets.toIntOrNull() ?: 0
-        if (count > 0 && pets.size != count) {
-            pets = (0 until count).map { index ->
-                if (index < pets.size) pets[index] else ""
-            }
-        } else if (count == 0) {
-            pets = emptyList()
+        val count = (numberOfPets.toIntOrNull() ?: 0).coerceAtMost(20)
+        if (pets.size != count) {
+            pets = List(count) { idx -> pets.getOrNull(idx) ?: PetInfo() }
         }
     }
 
@@ -68,11 +69,7 @@ fun UserProfileScreen(
                 },
                 actions = {
                     IconButton(onClick = { isEditing = !isEditing }) {
-                        Icon(
-                            Icons.Default.Edit,
-                            contentDescription = "Edit",
-                            tint = Color.White
-                        )
+                        Icon(Icons.Default.Edit, contentDescription = "Edit", tint = Color.White)
                     }
                 }
             )
@@ -90,7 +87,6 @@ fun UserProfileScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Avatar
             Box(
                 modifier = Modifier
                     .size(100.dp)
@@ -106,7 +102,6 @@ fun UserProfileScreen(
                 )
             }
 
-            // User Info Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -146,15 +141,15 @@ fun UserProfileScreen(
                         onValueChange = { if (isEditing) userEmail = it },
                         label = { Text("Email") },
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = isEditing,
-                        readOnly = !isEditing
+                        enabled = false,
+                        readOnly = true
                     )
 
                     OutlinedTextField(
                         value = numberOfPets,
-                        onValueChange = {
-                            if (isEditing && it.all { char -> char.isDigit() }) {
-                                numberOfPets = it
+                        onValueChange = { input ->
+                            if (isEditing && input.all { it.isDigit() } && input.length <= 2) {
+                                numberOfPets = input
                             }
                         },
                         label = { Text("Number of Pets") },
@@ -166,7 +161,6 @@ fun UserProfileScreen(
                 }
             }
 
-            // Pets Card
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
@@ -183,40 +177,88 @@ fun UserProfileScreen(
                         color = primaryDark
                     )
 
-                    pets.forEachIndexed { index, petType ->
-                        OutlinedTextField(
-                            value = petType,
-                            onValueChange = { if (isEditing) {
-                                val updatedPets = pets.toMutableList()
-                                updatedPets[index] = it
-                                pets = updatedPets
-                            } },
-                            label = { Text("Pet ${index + 1} Type") },
-                            modifier = Modifier.fillMaxWidth(),
-                            enabled = isEditing,
-                            readOnly = !isEditing
-                        )
+                    if (pets.isEmpty()) {
+                        Text("No pets added yet.", color = Color.Gray)
+                    } else {
+                        pets.forEachIndexed { index, pet ->
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (pet.imageUrl.isNotBlank()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(140.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(primary),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        NetworkImage(
+                                            url = pet.imageUrl,
+                                            contentDescription = "Pet ${index + 1}",
+                                            modifier = Modifier.fillMaxSize()
+                                        ) {
+                                            Text("No Image", color = Color.White)
+                                        }
+                                    }
+                                }
+                                OutlinedTextField(
+                                    value = pet.petType,
+                                    onValueChange = { newType ->
+                                        if (isEditing) {
+                                            pets = pets.toMutableList().also {
+                                                it[index] = pet.copy(petType = newType)
+                                            }
+                                        }
+                                    },
+                                    label = { Text("Pet ${index + 1} Type") },
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = isEditing,
+                                    readOnly = !isEditing
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Save Button (only shown when editing)
             if (isEditing) {
-                SaveButtonWithToast(
-                    onSave = { isEditing = false }
-                )
+                Button(
+                    onClick = {
+                        userViewModel.updateProfile(
+                            name = userName,
+                            phone = userPhone,
+                            email = userEmail,
+                            pets = pets
+                        ) { success, err ->
+                            if (success) {
+                                isEditing = false
+                                Toast.makeText(context, "Profile updated!", Toast.LENGTH_SHORT).show()
+                            } else {
+                                Toast.makeText(context, err ?: "Failed to update", Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(56.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(backgroundColor = primary)
+                ) {
+                    Text(
+                        text = "Save Changes",
+                        color = Color.White,
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
             }
 
-            // Logout Button
             Button(
-                onClick = {
-                    showLogoutDialog = true
-                },
+                onClick = { showLogoutDialog = true },
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(56.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFF44336))
+                colors = ButtonDefaults.buttonColors(backgroundColor = AppTheme.StatusCancelled)
             ) {
                 Icon(
                     Icons.Default.Logout,
@@ -233,21 +275,25 @@ fun UserProfileScreen(
                 )
             }
 
-            // Logout Confirmation Dialog
             if (showLogoutDialog) {
                 AlertDialog(
                     onDismissRequest = { showLogoutDialog = false },
                     title = { Text("Logout", fontWeight = FontWeight.Bold) },
                     text = { Text("Are you sure you want to logout?") },
                     confirmButton = {
-                        LogoutButtonWithToast(
-                            onLogout = {
+                        Button(
+                            onClick = {
                                 showLogoutDialog = false
+                                userViewModel.logout()
+                                Toast.makeText(context, "Logged out successfully", Toast.LENGTH_SHORT).show()
                                 navController?.navigate("choose_account") {
                                     popUpTo(0) { inclusive = true }
                                 }
-                            }
-                        )
+                            },
+                            colors = ButtonDefaults.buttonColors(backgroundColor = AppTheme.StatusCancelled)
+                        ) {
+                            Text("Logout", color = Color.White)
+                        }
                     },
                     dismissButton = {
                         TextButton(onClick = { showLogoutDialog = false }) {
@@ -259,55 +305,3 @@ fun UserProfileScreen(
         }
     }
 }
-
-@Composable
-fun SaveButtonWithToast(onSave: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    Button(
-        onClick = {
-            Toast.makeText(
-                context,
-                "Profile updated successfully!",
-                Toast.LENGTH_SHORT
-            ).show()
-            onSave()
-        },
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(56.dp),
-        shape = RoundedCornerShape(12.dp),
-        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFF819067))
-    ) {
-        Text(
-            text = "Save Changes",
-            color = Color.White,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold
-        )
-    }
-}
-
-@Composable
-fun LogoutButtonWithToast(onLogout: () -> Unit) {
-    val context = androidx.compose.ui.platform.LocalContext.current
-    Button(
-        onClick = {
-            Toast.makeText(
-                context,
-                "Logged out successfully",
-                Toast.LENGTH_SHORT
-            ).show()
-            onLogout()
-        },
-        colors = ButtonDefaults.buttonColors(backgroundColor = Color(0xFFF44336))
-    ) {
-        Text("Logout", color = Color.White)
-    }
-}
-
-@Preview
-@Composable
-fun UserProfileScreenPreview() {
-    UserProfileScreen(navController = null)
-}
-

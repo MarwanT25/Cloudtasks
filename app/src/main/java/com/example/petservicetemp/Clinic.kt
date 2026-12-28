@@ -7,11 +7,11 @@ data class Clinic(
     val phoneNumber: String = "",
     val location: String = "",
     val workingHours: String = "",
-    val logoBase64: String = "",       // بدل logoUrl
-    val licenseBase64: String = "",    // بدل licenseUrl
-    val password: String = "",
+    val about: String = "",
+    val logoUrl: String = "",
+    val licenseUrl: String = "",
     val services: List<String> = emptyList(),
     val rating: Double = 0.0,
-    val isOpen: Boolean = false,
+    val isOpen: Boolean = true,
     val reviews: Int = 0
 )

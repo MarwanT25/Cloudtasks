@@ -1,15 +1,19 @@
 package com.example.petservicetemp
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.os.Bundle
-import androidx.activity.ComponentActivity
-import androidx.activity.compose.setContent
+import android.widget.Toast
+import com.google.firebase.messaging.FirebaseMessaging
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
@@ -17,188 +21,89 @@ import androidx.compose.material.icons.filled.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
-import com.example.petservicetemp.ui.theme.PetServiceTempTheme
-import java.net.URLEncoder
+import coil.compose.rememberAsyncImagePainter
 
-class ClinicsScreen : ComponentActivity() {
-    override fun onCreate(savedInstanceState: Bundle?) {
-        super.onCreate(savedInstanceState)
-        setContent {
-            PetServiceTempTheme {
-                Surface(
-                    modifier = Modifier.fillMaxSize(),
-                    color = Color(0xFFF8F8F8)
-                ) {
-                    ClinicScreen()
-                }
-            }
-        }
-    }
-}
-
-@Preview
 @Composable
-fun ClinicScreen(navController: NavHostController? = null) {
-    val primary = Color(0xFF819067)
-    val primaryDark = Color(0xFF404C35)
-    val secondary = Color(0xFFD9CBA3)
-    val backgroundLight = Color(0xFFF8F8F8)
+fun ClinicScreen(
+    navController: NavHostController?,
+    clinicsViewModel: ClinicsViewModel,
+    userViewModel: UserViewModel,
+    shopViewModel: ShopViewModel
+) {
+    val primary = AppTheme.Primary
+    val primaryDark = AppTheme.PrimaryDark
+    val secondary = AppTheme.Secondary
     val context = LocalContext.current
 
-    // State لإدارة التبويب النشط
     var selectedTab by remember { mutableStateOf(0) }
+    var showFcmDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        clinicsViewModel.refreshClinics()
+        shopViewModel.refreshProducts()
+    }
+
+    val clinics by clinicsViewModel.clinics.collectAsState()
 
     val menuModifier = Modifier
         .background(color = primary, shape = RoundedCornerShape(16.dp))
         .border(2.dp, primaryDark, RoundedCornerShape(16.dp))
 
-    // 2️⃣ List of Clinics - Sorted by Rating (Highest to Lowest)
-    val clinics = remember {
-        val clinicList = listOf(
-            Clinic(
-                id = "1",
-                name = "Cat Clinic",
-                email = "catclinic@example.com",
-                phoneNumber = "123456789",
-                location = "Cairo, Egypt",
-                workingHours = "9am - 8pm",
-                logoBase64 = "",
-                licenseBase64 = "",
-                password = "1234",
-                services = listOf("Vaccination", "Checkup"),
-                rating = 4.8,
-                isOpen = true,
-                reviews = 150
-            ),
-            Clinic(
-                id = "2",
-                name = "Paws Vet",
-                email = "pawsvet@example.com",
-                phoneNumber = "852369741",
-                location = "Giza, Egypt",
-                workingHours = "8am - 6pm",
-                logoBase64 = "",
-                licenseBase64 = "",
-                password = "1234",
-                services = listOf("Surgery", "Dental Care"),
-                rating = 4.7,
-                isOpen = true,
-                reviews = 120
-            ),
-            Clinic(
-                id = "3",
-                name = "Happy Tail",
-                email = "happytail@example.com",
-                phoneNumber = "741258963",
-                location = "Alexandria, Egypt",
-                workingHours = "10am - 7pm",
-                logoBase64 = "",
-                licenseBase64 = "",
-                password = "1234",
-                services = listOf("Checkup", "Grooming"),
-                rating = 4.5,
-                isOpen = true,
-                reviews = 95
-            ),
-            Clinic(
-                id = "4",
-                name = "Pet Care Center",
-                email = "petcare@example.com",
-                phoneNumber = "852369741",
-                location = "Giza, Egypt",
-                workingHours = "9am - 5pm",
-                logoBase64 = "",
-                licenseBase64 = "",
-                password = "1234",
-                services = listOf("Vaccination"),
-                rating = 4.5,
-                isOpen = false,
-                reviews = 120
-            ),
-            Clinic(
-                id = "5",
-                name = "Animal Clinic",
-                email = "animalclinic@example.com",
-                phoneNumber = "741258963",
-                location = "Alexandria, Egypt",
-                workingHours = "8am - 6pm",
-                logoBase64 = "",
-                licenseBase64 = "",
-                password = "1234",
-                services = listOf("Surgery", "Checkup"),
-                rating = 4.2,
-                isOpen = true,
-                reviews = 95
-            ),
-            Clinic(
-                id = "6",
-                name = "Furry Friends",
-                email = "furryfriends@example.com",
-                phoneNumber = "789456123",
-                location = "Giza, Egypt",
-                workingHours = "10am - 8pm",
-                logoBase64 = "",
-                licenseBase64 = "",
-                password = "1234",
-                services = listOf("Grooming"),
-                rating = 4.3,
-                isOpen = false,
-                reviews = 75
-            )
-        ).sortedByDescending { it.rating }
-
-        mutableStateListOf<Clinic>().apply { addAll(clinicList) }
-    }
-
-    // State for filters and search (لتبويب العيادات فقط)
     var searchQuery by remember { mutableStateOf("") }
     var selectedRatingFilter by remember { mutableStateOf<String?>(null) }
     var selectedServiceFilter by remember { mutableStateOf<String?>(null) }
-    var selectedNearbyFilter by remember { mutableStateOf(false) }
+    var onlyOpenFilter by remember { mutableStateOf(false) }
 
-    // Filtered clinics based on search and filters
-    val filteredClinics = remember(clinics, searchQuery, selectedRatingFilter, selectedServiceFilter) {
+    val filteredClinics = remember(
+        clinics,
+        searchQuery,
+        selectedRatingFilter,
+        selectedServiceFilter,
+        onlyOpenFilter
+    ) {
         clinics.filter { clinic ->
-            val matchesSearch = searchQuery.isEmpty() ||
-                    clinic.name.contains(searchQuery, ignoreCase = true) ||
-                    clinic.location.contains(searchQuery, ignoreCase = true)
+            val matchesSearch = searchQuery.isBlank() ||
+                clinic.name.contains(searchQuery, ignoreCase = true) ||
+                clinic.location.contains(searchQuery, ignoreCase = true)
 
-            // Service filter - نستخدم الـ services list الفعلي
+            val matchesOpen = !onlyOpenFilter || clinic.isOpen
+
             val matchesService = selectedServiceFilter == null || when (selectedServiceFilter) {
-                "Basic Care" -> clinic.services.any { service ->
-                    service.contains("Checkup", ignoreCase = true) ||
-                            service.contains("Vaccination", ignoreCase = true)
+                "Basic Care" -> clinic.services.any { s ->
+                    s.contains("Checkup", ignoreCase = true) ||
+                        s.contains("Vaccin", ignoreCase = true)
                 }
-                "Grooming Services" -> clinic.services.any { service ->
-                    service.contains("Grooming", ignoreCase = true)
+                "Grooming Services" -> clinic.services.any { s ->
+                    s.contains("Grooming", ignoreCase = true)
                 }
-                "Boarding & Daycare" -> clinic.services.any { service ->
-                    service.contains("Boarding", ignoreCase = true) ||
-                            service.contains("Daycare", ignoreCase = true)
+                "Boarding & Daycare" -> clinic.services.any { s ->
+                    s.contains("Boarding", ignoreCase = true) ||
+                        s.contains("Daycare", ignoreCase = true)
                 }
-                "Medical & Surgical Care" -> clinic.services.any { service ->
-                    service.contains("Surgery", ignoreCase = true) ||
-                            service.contains("Dental", ignoreCase = true) ||
-                            service.contains("Medical", ignoreCase = true)
+                "Medical & Surgical Care" -> clinic.services.any { s ->
+                    s.contains("Surgery", ignoreCase = true) ||
+                        s.contains("Dental", ignoreCase = true) ||
+                        s.contains("Emergency", ignoreCase = true) ||
+                        s.contains("Medical", ignoreCase = true)
                 }
                 else -> true
             }
 
-            matchesSearch && matchesService
+            matchesSearch && matchesOpen && matchesService
         }.let { filtered ->
             if (selectedRatingFilter == "Low to High") {
                 filtered.sortedBy { it.rating }
             } else {
-                // Default: High to Low (from highest to lowest)
                 filtered.sortedByDescending { it.rating }
             }
         }
@@ -211,8 +116,9 @@ fun ClinicScreen(navController: NavHostController? = null) {
                     Text(
                         when (selectedTab) {
                             0 -> "Clinics"
-                            1 -> "Schedule"
-                            2 -> "Map"
+                            1 -> "Pet Shop"
+                            2 -> "Schedule"
+                            3 -> "Map"
                             else -> "Clinics"
                         },
                         textAlign = TextAlign.Center
@@ -221,129 +127,125 @@ fun ClinicScreen(navController: NavHostController? = null) {
                 backgroundColor = primary,
                 contentColor = Color.White,
                 actions = {
-                    // زر البروفايل في ال App Bar
-                    IconButton(
-                        onClick = {
-                            navController?.navigate("user_profile")
-                        }
-                    ) {
+                    IconButton(onClick = { showFcmDialog = true }) {
+                        Icon(Icons.Default.Notifications, contentDescription = "FCM Token", tint = Color.White)
+                    }
+                    IconButton(onClick = { navController?.navigate("user_profile") }) {
                         Icon(Icons.Default.Person, contentDescription = "Profile", tint = Color.White)
                     }
                 }
             )
         },
         content = { padding ->
-            // نعرض المحتوى بناءً على التبويب النشط
             when (selectedTab) {
-                0 -> { // Clinics Tab
+                0 -> {
                     Column(modifier = Modifier.padding(padding)) {
-                        // Filters & Search
                         Row(
-                            modifier = Modifier.fillMaxWidth().padding(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             var ratingExpanded by remember { mutableStateOf(false) }
                             var expanded by remember { mutableStateOf(false) }
                             var serviceExpanded by remember { mutableStateOf(false) }
 
-                            IconButton(onClick = { expanded = !expanded }) {
-                                Icon(Icons.Filled.FilterList, contentDescription = "Filter", tint = secondary)
-                            }
+                            Box {
+                                IconButton(onClick = { expanded = !expanded }) {
+                                    Icon(Icons.Filled.FilterList, contentDescription = "Filter", tint = secondary)
+                                }
 
-                            DropdownMenu(
-                                expanded = expanded,
-                                onDismissRequest = { expanded = false },
-                                modifier = menuModifier
-                            ) {
-                                DropdownMenuItem(onClick = {
-                                    selectedNearbyFilter = !selectedNearbyFilter
-                                    expanded = false
-                                }) {
-                                    Text(if (selectedNearbyFilter) "✓ Nearby me" else "Nearby me")
+                                DropdownMenu(
+                                    expanded = expanded,
+                                    onDismissRequest = { expanded = false },
+                                    modifier = menuModifier
+                                ) {
+                                    DropdownMenuItem(onClick = {
+                                        onlyOpenFilter = !onlyOpenFilter
+                                        expanded = false
+                                    }) {
+                                        Text(
+                                            if (onlyOpenFilter) "✓ Open Now" else "Open Now",
+                                            color = Color.White
+                                        )
+                                    }
+                                    DropdownMenuItem(onClick = { ratingExpanded = true }) {
+                                        Text("Rating", color = Color.White)
+                                    }
+                                    DropdownMenuItem(onClick = { serviceExpanded = true }) {
+                                        Text("Service", color = Color.White)
+                                    }
+                                    DropdownMenuItem(onClick = {
+                                        selectedRatingFilter = null
+                                        selectedServiceFilter = null
+                                        onlyOpenFilter = false
+                                        expanded = false
+                                    }) {
+                                        Text("Clear Filters", color = Color.White)
+                                    }
                                 }
-                                DropdownMenuItem(onClick = {
-                                    ratingExpanded = true
-                                }) {
-                                    Text("Rating")
-                                }
-                                DropdownMenuItem(onClick = {
-                                    serviceExpanded = true
-                                }) {
-                                    Text("Service")
-                                }
-                                DropdownMenuItem(onClick = {
-                                    selectedRatingFilter = null
-                                    selectedServiceFilter = null
-                                    selectedNearbyFilter = false
-                                    expanded = false
-                                }) {
-                                    Text("Clear Filters")
-                                }
-                            }
 
-                            DropdownMenu(
-                                expanded = ratingExpanded,
-                                onDismissRequest = { ratingExpanded = false },
-                                offset = DpOffset(x = 120.dp, y = 0.dp),
-                                modifier = menuModifier
-                            ) {
-                                DropdownMenuItem(onClick = {
-                                    selectedRatingFilter = "High to Low"
-                                    ratingExpanded = false
-                                    expanded = false
-                                }) {
-                                    Text(if (selectedRatingFilter == "High to Low") "✓ High to Low" else "High to Low")
+                                DropdownMenu(
+                                    expanded = ratingExpanded,
+                                    onDismissRequest = { ratingExpanded = false },
+                                    offset = DpOffset(x = 120.dp, y = 0.dp),
+                                    modifier = menuModifier
+                                ) {
+                                    DropdownMenuItem(onClick = {
+                                        selectedRatingFilter = "High to Low"
+                                        ratingExpanded = false
+                                        expanded = false
+                                    }) {
+                                        Text(
+                                            if (selectedRatingFilter == "High to Low") "✓ High to Low" else "High to Low",
+                                            color = Color.White
+                                        )
+                                    }
+                                    DropdownMenuItem(onClick = {
+                                        selectedRatingFilter = "Low to High"
+                                        ratingExpanded = false
+                                        expanded = false
+                                    }) {
+                                        Text(
+                                            if (selectedRatingFilter == "Low to High") "✓ Low to High" else "Low to High",
+                                            color = Color.White
+                                        )
+                                    }
                                 }
-                                DropdownMenuItem(onClick = {
-                                    selectedRatingFilter = "Low to High"
-                                    ratingExpanded = false
-                                    expanded = false
-                                }) {
-                                    Text(if (selectedRatingFilter == "Low to High") "✓ Low to High" else "Low to High")
-                                }
-                            }
 
-                            DropdownMenu(
-                                expanded = serviceExpanded,
-                                onDismissRequest = { serviceExpanded = false },
-                                offset = DpOffset(x = 120.dp, y = 80.dp),
-                                modifier = menuModifier
-                            ) {
-                                DropdownMenuItem(onClick = {
-                                    selectedServiceFilter = "Basic Care"
-                                    serviceExpanded = false
-                                    expanded = false
-                                }) {
-                                    Text(if (selectedServiceFilter == "Basic Care") "✓ Basic Care" else "Basic Care")
-                                }
-                                DropdownMenuItem(onClick = {
-                                    selectedServiceFilter = "Grooming Services"
-                                    serviceExpanded = false
-                                    expanded = false
-                                }) {
-                                    Text(if (selectedServiceFilter == "Grooming Services") "✓ Grooming Services" else "Grooming Services")
-                                }
-                                DropdownMenuItem(onClick = {
-                                    selectedServiceFilter = "Boarding & Daycare"
-                                    serviceExpanded = false
-                                    expanded = false
-                                }) {
-                                    Text(if (selectedServiceFilter == "Boarding & Daycare") "✓ Boarding & Daycare" else "Boarding & Daycare")
-                                }
-                                DropdownMenuItem(onClick = {
-                                    selectedServiceFilter = "Medical & Surgical Care"
-                                    serviceExpanded = false
-                                    expanded = false
-                                }) {
-                                    Text(if (selectedServiceFilter == "Medical & Surgical Care") "✓ Medical & Surgical Care" else "Medical & Surgical Care")
+                                DropdownMenu(
+                                    expanded = serviceExpanded,
+                                    onDismissRequest = { serviceExpanded = false },
+                                    offset = DpOffset(x = 120.dp, y = 80.dp),
+                                    modifier = menuModifier
+                                ) {
+                                    listOf(
+                                        "Basic Care",
+                                        "Grooming Services",
+                                        "Boarding & Daycare",
+                                        "Medical & Surgical Care"
+                                    ).forEach { category ->
+                                        DropdownMenuItem(onClick = {
+                                            selectedServiceFilter = category
+                                            serviceExpanded = false
+                                            expanded = false
+                                        }) {
+                                            Text(
+                                                if (selectedServiceFilter == category) "✓ $category" else category,
+                                                color = Color.White
+                                            )
+                                        }
+                                    }
                                 }
                             }
 
                             OutlinedTextField(
                                 value = searchQuery,
                                 onValueChange = { searchQuery = it },
-                                placeholder = { Text("Search...") },
-                                modifier = Modifier.weight(1f).padding(end = 4.dp),
+                                placeholder = { Text("Search clinics...") },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 4.dp),
                                 shape = RoundedCornerShape(20.dp),
                                 singleLine = true,
                                 colors = TextFieldDefaults.outlinedTextFieldColors(
@@ -351,51 +253,75 @@ fun ClinicScreen(navController: NavHostController? = null) {
                                     focusedBorderColor = primaryDark,
                                     unfocusedBorderColor = secondary
                                 ),
-                                leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search Icon", tint = secondary) }
+                                leadingIcon = {
+                                    Icon(Icons.Default.Search, contentDescription = "Search", tint = secondary)
+                                }
                             )
                         }
 
-                        // 3️⃣ List of Cards
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize().padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            items(filteredClinics.size) { index ->
-                                val clinic = filteredClinics[index]
-                                CardOfClinics(
-                                    clinic = clinic,
-                                    onCardClick = {
-                                        val encodedName = URLEncoder.encode(clinic.name, "UTF-8")
-                                        val encodedLocation = URLEncoder.encode(clinic.location, "UTF-8")
-                                        val encodedPhone = URLEncoder.encode(clinic.phoneNumber, "UTF-8")
-                                        navController?.navigate(
-                                            "clinic_details/$encodedName/${clinic.rating}/${clinic.isOpen}/$encodedLocation/${clinic.reviews}/$encodedPhone"
-                                        )
+                        if (filteredClinics.isEmpty()) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = if (clinics.isEmpty()) {
+                                        "No clinics registered yet. Sign up as a clinic to add one!"
+                                    } else {
+                                        "No clinics match your search or filters."
                                     },
-                                    onCallNow = {
-                                        val intent = Intent(Intent.ACTION_DIAL).apply {
-                                            data = Uri.parse("tel:${clinic.phoneNumber}")
-                                        }
-                                        context.startActivity(intent)
-                                    },
-                                    onBookAppointment = {
-                                        val encodedName = URLEncoder.encode(clinic.name, "UTF-8")
-                                        val encodedLocation = URLEncoder.encode(clinic.location, "UTF-8")
-                                        val encodedPhone = URLEncoder.encode(clinic.phoneNumber, "UTF-8")
-                                        navController?.navigate("clinic_details/$encodedName/${clinic.rating}/${clinic.isOpen}/$encodedLocation/${clinic.reviews}/$encodedPhone")
-                                    }
+                                    color = Color.Gray,
+                                    textAlign = TextAlign.Center
                                 )
+                            }
+                        } else {
+                            LazyColumn(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                items(filteredClinics, key = { it.id }) { clinic ->
+                                    CardOfClinics(
+                                        clinic = clinic,
+                                        onCardClick = {
+                                            navController?.navigate("clinic_details/${clinic.id}")
+                                        },
+                                        onCallNow = {
+                                            val intent = Intent(Intent.ACTION_DIAL).apply {
+                                                data = Uri.parse("tel:${clinic.phoneNumber}")
+                                            }
+                                            context.startActivity(intent)
+                                        },
+                                        onBookAppointment = {
+                                            navController?.navigate("booking/${clinic.id}")
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
                 }
-                1 -> { // Schedule Tab - UserHomeScreen
-                    UserHomeScreen(navController = navController)
+                1 -> {
+                    Box(modifier = Modifier.padding(padding)) {
+                        ShopScreen(shopViewModel = shopViewModel)
+                    }
                 }
-                2 -> { // Map Tab
+                2 -> {
+                    Box(modifier = Modifier.padding(padding)) {
+                        UserHomeScreen(
+                            userViewModel = userViewModel,
+                            navController = navController
+                        )
+                    }
+                }
+                3 -> {
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
+                            .padding(padding)
                             .padding(16.dp),
                         contentAlignment = Alignment.Center
                     ) {
@@ -418,14 +344,16 @@ fun ClinicScreen(navController: NavHostController? = null) {
                             Spacer(modifier = Modifier.height(16.dp))
                             Button(
                                 onClick = {
-                                    // فتح تطبيق Google Maps
                                     val gmmIntentUri = Uri.parse("geo:0,0?q=pet+clinics")
                                     val mapIntent = Intent(Intent.ACTION_VIEW, gmmIntentUri)
                                     mapIntent.setPackage("com.google.android.apps.maps")
                                     try {
                                         context.startActivity(mapIntent)
                                     } catch (e: Exception) {
-                                        val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/maps/search/pet+clinics"))
+                                        val webIntent = Intent(
+                                            Intent.ACTION_VIEW,
+                                            Uri.parse("https://www.google.com/maps/search/pet+clinics")
+                                        )
                                         context.startActivity(webIntent)
                                     }
                                 },
@@ -453,8 +381,8 @@ fun ClinicScreen(navController: NavHostController? = null) {
                 )
 
                 BottomNavigationItem(
-                    icon = { Icon(Icons.Default.CalendarMonth, contentDescription = "Schedule") },
-                    label = { Text("Schedule") },
+                    icon = { Icon(Icons.Default.Store, contentDescription = "Shop") },
+                    label = { Text("Shop") },
                     selected = selectedTab == 1,
                     onClick = { selectedTab = 1 },
                     selectedContentColor = Color.White,
@@ -462,14 +390,85 @@ fun ClinicScreen(navController: NavHostController? = null) {
                 )
 
                 BottomNavigationItem(
-                    icon = { Icon(Icons.Default.Map, contentDescription = "Map") },
-                    label = { Text("Map") },
+                    icon = { Icon(Icons.Default.CalendarMonth, contentDescription = "Schedule") },
+                    label = { Text("Schedule") },
                     selected = selectedTab == 2,
                     onClick = { selectedTab = 2 },
                     selectedContentColor = Color.White,
                     unselectedContentColor = unselectedColor
                 )
+
+                BottomNavigationItem(
+                    icon = { Icon(Icons.Default.Map, contentDescription = "Map") },
+                    label = { Text("Map") },
+                    selected = selectedTab == 3,
+                    onClick = { selectedTab = 3 },
+                    selectedContentColor = Color.White,
+                    unselectedContentColor = unselectedColor
+                )
             }
+        }
+    )
+
+    if (showFcmDialog) {
+        FcmTokenDialog(onDismiss = { showFcmDialog = false })
+    }
+}
+
+@Composable
+fun FcmTokenDialog(onDismiss: () -> Unit) {
+    val context = LocalContext.current
+    var token by remember { mutableStateOf<String?>(null) }
+    var errorText by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        FirebaseMessaging.getInstance().token
+            .addOnSuccessListener { token = it }
+            .addOnFailureListener { errorText = it.message ?: "Failed to fetch FCM token" }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("FCM Push Token", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Use this token in Firebase Console → Messaging → Send test message:")
+                when {
+                    token != null -> {
+                        OutlinedTextField(
+                            value = token!!,
+                            onValueChange = {},
+                            readOnly = true,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    errorText != null -> {
+                        Text(errorText!!, color = MaterialTheme.colors.error)
+                    }
+                    else -> {
+                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    token?.let { t ->
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("FCM Token", t))
+                        Toast.makeText(context, "FCM token copied!", Toast.LENGTH_SHORT).show()
+                    }
+                },
+                enabled = token != null,
+                colors = ButtonDefaults.buttonColors(backgroundColor = AppTheme.Primary)
+            ) {
+                Text("Copy Token", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Close") }
         }
     )
 }
@@ -482,9 +481,8 @@ fun CardOfClinics(
     onCallNow: () -> Unit = {},
     onBookAppointment: () -> Unit = {}
 ) {
-    val context = LocalContext.current
-    val primary = Color(0xFF819067)
-    val primaryDark = Color(0xFF404C35)
+    val primary = AppTheme.Primary
+    val primaryDark = AppTheme.PrimaryDark
 
     Card(
         modifier = modifier
@@ -503,24 +501,37 @@ fun CardOfClinics(
                 Box(
                     modifier = Modifier
                         .size(72.dp)
-                        .background(primary, shape = RoundedCornerShape(8.dp)),
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(primary),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(text = "LOGO", color = Color.White, fontWeight = FontWeight.Bold)
-                }
-                Spacer(modifier = Modifier.width(12.dp))
-                Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column {
+                    NetworkImage(
+                        url = clinic.logoUrl,
+                        contentDescription = clinic.name,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
                         Text(
-                            clinic.name,
-                            style = MaterialTheme.typography.h6,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            text = clinic.name.take(2).uppercase().ifBlank { "CL" },
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
                         )
                     }
-                    Spacer(modifier = Modifier.weight(1f))
+                }
+                Spacer(modifier = Modifier.width(12.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = if (clinic.isOpen) "Open" else "Close",
+                        clinic.name,
+                        style = MaterialTheme.typography.h6,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = if (clinic.isOpen) "Open" else "Closed",
                         color = if (clinic.isOpen) Color(0xFF4CAF50) else Color.Red,
                         style = MaterialTheme.typography.body2
                     )
@@ -545,9 +556,12 @@ fun CardOfClinics(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
                 Button(
-                    onClick = { onCallNow() },
+                    onClick = onCallNow,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.buttonColors(backgroundColor = primary)
                 ) {
@@ -555,7 +569,7 @@ fun CardOfClinics(
                 }
                 Spacer(modifier = Modifier.width(8.dp))
                 OutlinedButton(
-                    onClick = { onBookAppointment() },
+                    onClick = onBookAppointment,
                     modifier = Modifier.weight(1f),
                     colors = ButtonDefaults.outlinedButtonColors(backgroundColor = primary)
                 ) {

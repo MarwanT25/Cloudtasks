@@ -1,100 +1,208 @@
-package com.example.petservicetemp.ui.screens
+package com.example.petservicetemp
 
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.colorResource
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import coil.compose.rememberAsyncImagePainter
-import com.example.petservicetemp.R
 import com.example.petservicetemp.data.model.Product
-import com.example.petservicetemp.data.repository.FirestoreRepo
 
 @Composable
-fun ShopScreen() {
-    val repo = remember { FirestoreRepo() }
-    var products by remember { mutableStateOf<List<Product>>(emptyList()) }
+fun ShopScreen(shopViewModel: ShopViewModel) {
+    val products by shopViewModel.products.collectAsState()
+    val isSaving by shopViewModel.isSaving.collectAsState()
+    var showAddDialog by remember { mutableStateOf(false) }
+    val context = LocalContext.current
 
-    // Fetch Firestore data when screen starts
     LaunchedEffect(Unit) {
-        repo.getProducts { fetchedProducts ->
-            products = fetchedProducts
-        }
+        shopViewModel.refreshProducts()
     }
 
     Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Pet Shop") },
-                backgroundColor = colorResource(id = R.color.primary),
-                contentColor = colorResource(id = R.color.white),
-                actions = {
-                    IconButton(onClick = { /* Search */ }) {
-                        Icon(Icons.Default.Search, contentDescription = "Search")
-                    }
-                }
-            )
-        },
-        backgroundColor = colorResource(id = R.color.background_light),
-        bottomBar = {
-            BottomNavigation(
-                backgroundColor = colorResource(id = R.color.primary),
+        backgroundColor = AppTheme.BackgroundLight,
+        floatingActionButton = {
+            FloatingActionButton(
+                onClick = { showAddDialog = true },
+                backgroundColor = AppTheme.Primary,
                 contentColor = Color.White
             ) {
-                var selected by remember { mutableStateOf("Shop") }
-
-                BottomNavigationItem(
-                    icon = { Icon(Icons.Default.Home, contentDescription = "Home") },
-                    label = { Text("Home") },
-                    selected = selected == "Home",
-                    onClick = { selected = "Home" }
-                )
-                BottomNavigationItem(
-                    icon = { Icon(Icons.Default.ShoppingCart, contentDescription = "Cart") },
-                    label = { Text("Cart") },
-                    selected = selected == "Cart",
-                    onClick = { selected = "Cart" }
-                )
-                BottomNavigationItem(
-                    icon = { Icon(Icons.Default.Store, contentDescription = "Shop") },
-                    label = { Text("Shop") },
-                    selected = selected == "Shop",
-                    onClick = { selected = "Shop" }
-                )
-                BottomNavigationItem(
-                    icon = { Icon(Icons.Default.Person, contentDescription = "Profile") },
-                    label = { Text("Profile") },
-                    selected = selected == "Profile",
-                    onClick = { selected = "Profile" }
-                )
+                Icon(Icons.Default.Add, contentDescription = "Add Product")
             }
         }
     ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .padding(paddingValues)
-                .fillMaxSize()
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            items(products.size) { index ->
-                val product = products[index]
-                ProductCard(product)
+        if (products.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .padding(paddingValues)
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "No pet products yet.\nTap + to add a product to Firebase Realtime Database.",
+                    color = Color.Gray,
+                    textAlign = TextAlign.Center
+                )
+            }
+        } else {
+            LazyColumn(
+                modifier = Modifier
+                    .padding(paddingValues)
+                    .fillMaxSize()
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                items(products, key = { it.id }) { product ->
+                    ProductCard(product)
+                }
             }
         }
     }
+
+    if (showAddDialog) {
+        AddProductDialog(
+            isSaving = isSaving,
+            onDismiss = { if (!isSaving) showAddDialog = false },
+            onSave = { name, price, description, imageUri ->
+                shopViewModel.addProduct(
+                    context = context,
+                    name = name,
+                    price = price,
+                    description = description,
+                    imageUri = imageUri
+                ) { success, err ->
+                    if (success) {
+                        showAddDialog = false
+                        Toast.makeText(context, "Product saved to Realtime Database!", Toast.LENGTH_SHORT).show()
+                    } else {
+                        Toast.makeText(context, err ?: "Failed to save product", Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun AddProductDialog(
+    isSaving: Boolean,
+    onDismiss: () -> Unit,
+    onSave: (String, Double, String, Uri?) -> Unit
+) {
+    var name by remember { mutableStateOf("") }
+    var priceText by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var selectedImageUri by remember { mutableStateOf<Uri?>(null) }
+
+    val imageLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri: Uri? ->
+        selectedImageUri = uri
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Add Pet Product", fontWeight = FontWeight.Bold) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("Product Name *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = { input ->
+                        if (input.all { it.isDigit() || it == '.' }) {
+                            priceText = input
+                        }
+                    },
+                    label = { Text("Price (EGP) *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = description,
+                    onValueChange = { description = it },
+                    label = { Text("Description") },
+                    maxLines = 3,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(120.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(1.dp, Color.Gray, RoundedCornerShape(8.dp))
+                        .clickable { imageLauncher.launch("image/*") },
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selectedImageUri != null) {
+                        Image(
+                            painter = rememberAsyncImagePainter(selectedImageUri),
+                            contentDescription = "Selected Product Image",
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Text("Tap to select product image", color = Color.Gray, fontSize = 13.sp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            val price = priceText.toDoubleOrNull()
+            Button(
+                onClick = {
+                    if (name.isNotBlank() && price != null) {
+                        onSave(name, price, description, selectedImageUri)
+                    }
+                },
+                enabled = !isSaving && name.isNotBlank() && price != null,
+                colors = ButtonDefaults.buttonColors(backgroundColor = AppTheme.Primary)
+            ) {
+                if (isSaving) {
+                    CircularProgressIndicator(
+                        color = Color.White,
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Text("Save", color = Color.White)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !isSaving) {
+                Text("Cancel")
+            }
+        }
+    )
 }
 
 @Composable
@@ -102,72 +210,54 @@ fun ProductCard(product: Product) {
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 4.dp)
-            .clickable { /* Navigate to Product Details */ },
+            .padding(horizontal = 4.dp),
         shape = RoundedCornerShape(12.dp),
         elevation = 6.dp,
-        backgroundColor = colorResource(id = R.color.white)
+        backgroundColor = Color.White
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
-            // Product image
             Box(
                 modifier = Modifier
                     .height(160.dp)
                     .fillMaxWidth()
-                    .background(
-                        colorResource(id = R.color.primary),
-                        shape = RoundedCornerShape(8.dp)
-                    ),
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(AppTheme.Primary),
                 contentAlignment = Alignment.Center
             ) {
-                if (product.imageUrl.isNotEmpty()) {
-                    Image(
-                        painter = rememberAsyncImagePainter(product.imageUrl),
-                        contentDescription = product.name,
-                        modifier = Modifier.fillMaxSize()
-                    )
-                } else {
+                NetworkImage(
+                    url = product.imageUrl,
+                    contentDescription = product.name,
+                    modifier = Modifier.fillMaxSize()
+                ) {
                     Text("No Image", color = Color.White)
                 }
             }
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            // Product details
             Text(
-                product.name,
+                text = product.name,
                 style = MaterialTheme.typography.h6,
                 fontWeight = FontWeight.Bold,
-                color = colorResource(id = R.color.primary_dark),
+                color = AppTheme.PrimaryDark,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = "${product.price} EGP",
                 style = MaterialTheme.typography.body1,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                color = AppTheme.Primary
             )
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            // Buttons
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Button(
-                    onClick = { /* Add to cart */ },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("Add to cart")
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                OutlinedButton(
-                    onClick = { /* View details */ },
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text("View Details")
-                }
+            if (product.description.isNotBlank()) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = product.description,
+                    style = MaterialTheme.typography.body2,
+                    color = Color.Gray,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
         }
     }
